@@ -1,0 +1,37 @@
+import { SpreadsheetError, type Cell } from './importRows'
+
+const MAX_BYTES = 5 * 1024 * 1024
+
+/**
+ * The cells of the first sheet; index 0 is row 1. The libraries are only downloaded here, when a file is chosen.
+ */
+export async function readSpreadsheet(file: File): Promise<Cell[][]> {
+  const extension = file.name.split('.').pop()?.toLowerCase()
+  if (extension !== 'xlsx' && extension !== 'csv') throw new SpreadsheetError('Use um arquivo .xlsx ou .csv.')
+  if (file.size > MAX_BYTES) throw new SpreadsheetError('O arquivo passa de 5 MB.')
+  return extension === 'csv' ? readCsv(file) : readXlsx(file)
+}
+
+async function readXlsx(file: File): Promise<Cell[][]> {
+  const { readSheet } = await import('read-excel-file/browser')
+  try {
+    return await readSheet(file)
+  } catch {
+    throw new SpreadsheetError('Não foi possível ler o arquivo. Confira se ele abre no Excel.')
+  }
+}
+
+async function readCsv(file: File): Promise<Cell[][]> {
+  const { default: Papa } = await import('papaparse')
+  const text = decode(await file.arrayBuffer())
+  return Papa.parse<string[]>(text, { delimitersToGuess: [';', ','], skipEmptyLines: false }).data
+}
+
+/** Excel in Portuguese saves "CSV" as Windows-1252, which is almost never valid UTF-8. */
+function decode(bytes: ArrayBuffer): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes)
+  }
+}
