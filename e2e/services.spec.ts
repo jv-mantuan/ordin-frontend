@@ -104,7 +104,10 @@ test("concludes today's services and leaves the others", async ({ page, request 
   if (await button.isEnabled()) {
     await button.click()
     await answerConfirm(page, 'Concluir')
-    await expect(page.getByText(/serviços? concluídos?|Nenhum serviço de hoje/).first()).toBeVisible()
+    // On phones the message slides in over the filters and would take the next press: close it first.
+    const message = page.getByText(/serviços? concluídos?|Nenhum serviço de hoje/).first()
+    await message.click()
+    await expect(message).toHaveCount(0)
   }
 
   await showFilter(page, 'Agendados')

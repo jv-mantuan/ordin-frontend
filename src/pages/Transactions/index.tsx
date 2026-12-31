@@ -22,10 +22,9 @@ import { useTheme } from '../../context/ThemeContext'
 import { transactionSchema } from '../../schemas/transaction.schema'
 import { formatBRL, parseAmount } from '../../lib/money'
 import { todayISO } from '../../lib/date'
-import { MAX_DATE, MIN_DATE } from '../../lib/period'
+import { isInRange, MAX_DATE, MIN_DATE } from '../../lib/period'
 import { transactionRange } from '../../lib/month'
-import { transactionsApi } from '../../api/transactions'
-import { useQueryClient } from '@tanstack/react-query'
+import { errorMessage } from '../../lib/apiError'
 import { toast } from 'react-toastify'
 import type { TransactionWithCategoryNameDto } from '../../types/transaction'
 
@@ -58,10 +57,6 @@ export function TransactionsPage() {
   const createTransaction = useCreateTransaction()
   const updateTransaction = useUpdateTransaction()
   const deleteTransaction = useDeleteTransaction()
-  const queryClient = useQueryClient()
-
-
-
 
   const tabs: { label: string; value: Filter }[] = [
     { label: 'Todos', value: 'all' },
@@ -69,7 +64,11 @@ export function TransactionsPage() {
     { label: 'Despesas', value: 1 },
   ]
 
+  /** What was on the list when the form was opened (see `useCreateTransaction`). */
+  const [listed, setListed] = useState<ReadonlySet<string>>(new Set())
+
   const openCreateModal = () => {
+    setListed(new Set(transactions.flatMap((tx) => tx.id ?? [])))
     setEditingId(null)
     setFormError(null)
     setFormData({
@@ -107,8 +106,8 @@ export function TransactionsPage() {
       try {
         await deleteTransaction.mutateAsync(id)
         toast.success('Transação removida com sucesso!')
-      } catch {
-        toast.error('Erro ao remover transação.')
+      } catch (error) {
+        toast.error(errorMessage(error, 'Não foi possível remover a transação.'))
       }
     }
   }
@@ -142,53 +141,19 @@ export function TransactionsPage() {
       }
 
       // A success message for something that is not on the list would look like a failure.
-      const { date } = parsed.data
-      const hidden = (filter !== 'all' && filter !== payload.type) || (!!range.from && date < range.from) || (!!range.to && date > range.to)
+      const hidden = (filter !== 'all' && filter !== payload.type) || !isInRange(parsed.data.date, range)
       const note = hidden ? ' Ela não aparece na lista por causa dos filtros.' : ''
 
       if (editingId) {
         await updateTransaction.mutateAsync({ id: editingId, data: payload })
         toast.success(`Transação atualizada com sucesso!${note}`)
       } else {
-        await createTransaction.mutateAsync(payload)
+        await createTransaction.mutateAsync({ data: payload, listed })
         toast.success(`Transação criada com sucesso!${note}`)
       }
       closeCreateModal()
     } catch (error) {
-      const { message = 'Não foi possível salvar a transação', status } = (error ?? {}) as { message?: string; status?: number }
-      // The API answered, so nothing was saved. Without an answer (or with one from the gateway) it may have been.
-      if (status !== undefined && status < 502) {
-        setFormError(message)
-        return
-      }
-
-      const payloadDate = new Date(parsed.data.date).getTime()
-      // Look exactly at the saved instant, not at the latest page: a backdated entry may sit behind
-      // hundreds of newer ones.
-      const window = { from: new Date(payloadDate).toISOString(), to: new Date(payloadDate + 1).toISOString() }
-
-      try {
-        const refreshed = await transactionsApi.getPage({ ...window, limit: 100 }).then((response) => response.data.data.items)
-        // An equal transaction that was already on the list is another one, not this save.
-        const wasSaved = refreshed.some((transaction) => (
-          (editingId ? transaction.id === editingId : !transactions.some((known) => known.id === transaction.id))
-          && transaction.name === parsed.data.name
-          && Number(transaction.amount) === parsed.data.amount
-          && transaction.type === parsed.data.type
-          && transaction.categoryId === parsed.data.categoryId
-          && new Date(transaction.date).getTime() === payloadDate
-        ))
-
-        if (wasSaved) {
-          await queryClient.invalidateQueries({ queryKey: ['transactions'] })
-          closeCreateModal()
-          return
-        }
-      } catch {
-        // Keep the original error message when the recovery check also fails.
-      }
-
-      setFormError(message)
+      setFormError(errorMessage(error, 'Não foi possível salvar a transação'))
     }
   })
 

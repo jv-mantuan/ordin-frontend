@@ -22,7 +22,9 @@ import {
   useServicesSummary,
   useUpdateService,
 } from '../../hooks/useServices'
+import { errorMessage } from '../../lib/apiError'
 import { todayISO } from '../../lib/date'
+import { isInRange } from '../../lib/period'
 import { useConfirm } from '../../hooks/useConfirm'
 import { usePeriodFilter } from '../../hooks/usePeriodFilter'
 import { useToday } from '../../hooks/useToday'
@@ -37,9 +39,6 @@ const FILTERS: { value: Filter; label: string; empty: string }[] = [
   { value: 'all', label: 'Todos', empty: 'Você ainda não cadastrou serviços.' },
 ]
 
-const errorMessage = (e: unknown, fallback: string) =>
-  typeof e === 'object' && e !== null && 'message' in e && e.message ? String(e.message) : fallback
-
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 export function ServicesPage() {
@@ -48,7 +47,7 @@ export function ServicesPage() {
   const { confirm, confirmDialog } = useConfirm()
   const [filter, setFilter] = useState<Filter>('scheduled')
   const { range, periodProps } = usePeriodFilter()
-  const [modal, setModal] = useState<{ service: ServiceDto | null } | null>(null)
+  const [modal, setModal] = useState<{ service: ServiceDto } | { service: null; listed: ReadonlySet<string> } | null>(null)
   const [busy, setBusy] = useState<BusyRow | null>(null)
 
   const createService = useCreateService()
@@ -87,13 +86,18 @@ export function ServicesPage() {
   }
 
   const handleSubmit = async (data: ServiceRequest) => {
-    const editing = modal?.service
-    if (editing) {
-      await updateService.mutateAsync({ id: editing.id, data })
-      toast.success('Serviço atualizado com sucesso!')
+    if (!modal) return
+    const editing = modal.service
+    // A success message for something that is not on the list would look like a failure.
+    const status = editing?.status ?? 'scheduled'
+    const hidden = (filter !== 'all' && filter !== status) || !isInRange(data.date, range)
+    const note = hidden ? ' Ele não aparece na lista por causa dos filtros.' : ''
+    if (modal.service) {
+      await updateService.mutateAsync({ id: modal.service.id, data })
+      toast.success(`Serviço atualizado com sucesso!${note}`)
     } else {
-      await createService.mutateAsync(data)
-      toast.success('Serviço criado com sucesso!')
+      await createService.mutateAsync({ data, listed: modal.listed })
+      toast.success(`Serviço criado com sucesso!${note}`)
     }
     setModal(null)
   }
@@ -122,7 +126,7 @@ export function ServicesPage() {
 
   const actions = (
     <>
-      <Button variant="primary" onClick={() => setModal({ service: null })} style={{ order: isMobile ? 0 : 1 }}>
+      <Button variant="primary" onClick={() => setModal({ service: null, listed: new Set(services.map((s) => s.id)) })} style={{ order: isMobile ? 0 : 1 }}>
         + Novo serviço
       </Button>
       <Button

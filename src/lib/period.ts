@@ -15,6 +15,8 @@ export interface DateRange {
   to?: string
 }
 
+export const isInRange = (day: string, { from, to }: DateRange) => (!from || day >= from) && (!to || day <= to)
+
 export const PERIOD_OPTIONS: { value: PeriodPreset; label: string }[] = [
   { value: 'all', label: 'Todo o período' },
   { value: 'thisWeek', label: 'Esta semana' },

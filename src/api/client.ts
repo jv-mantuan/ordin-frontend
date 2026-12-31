@@ -5,6 +5,8 @@ import { getAccessToken } from '../lib/auth'
 /** Exact message of the backend's 403 for an unsafe account link (must match the API). */
 export const ACCOUNT_LINKING_MESSAGE = 'Por segurança, redefina sua senha em "Esqueci minha senha" para continuar.'
 
+const NO_ANSWER_MESSAGE = 'Sem resposta do servidor. Confira sua conexão e tente de novo.'
+
 export interface ApiResponse<T> {
   data: T
   metadata: {
@@ -44,7 +46,7 @@ client.interceptors.response.use(
       return client(config)
     }
     const requestId = error.response?.data?.metadata?.requestId
-    const message = error.response?.data?.message ?? 'Erro inesperado'
+    const message = error.response?.data?.message ?? (error.response ? 'Erro inesperado' : NO_ANSWER_MESSAGE)
     // The API blocks accounts where a never-verified password was merged with a Google sign-in
     // until the password is reset by email code (see the backend's account-linking check).
     if (error.response?.status === 403 && message === ACCOUNT_LINKING_MESSAGE) {

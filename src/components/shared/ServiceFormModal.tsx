@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useTheme } from '../../context/ThemeContext'
 import { useBreakpoint } from '../../hooks/useBreakpoint'
+import { errorMessage } from '../../lib/apiError'
 import { formatBRL, parseAmount } from '../../lib/money'
 import { todayISO } from '../../lib/date'
 import { MAX_DATE, MIN_DATE } from '../../lib/period'
@@ -17,7 +18,7 @@ interface ServiceFormModalProps {
   service: ServiceDto | null
   isSaving: boolean
   onClose: () => void
-  /** Resolves when saved; rejects with an Error whose message is shown in the form. */
+  /** Resolves when saved; rejects with the API client's error, whose message is shown in the form. */
   onSubmit: (data: ServiceRequest) => Promise<void>
 }
 
@@ -82,9 +83,7 @@ export function ServiceFormModal({ service, isSaving, onClose, onSubmit }: Servi
     try {
       await onSubmit({ ...d, clientName: d.clientName || null, notes: d.notes || null })
     } catch (e) {
-      // The API client rejects with a plain { message, requestId }, not an Error.
-      const message = typeof e === 'object' && e !== null && 'message' in e ? String(e.message) : ''
-      setError(message || 'Não foi possível salvar o serviço')
+      setError(errorMessage(e, 'Não foi possível salvar o serviço'))
     }
   })
 
