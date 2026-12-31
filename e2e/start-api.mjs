@@ -60,6 +60,11 @@ async function prepareDatabase(env) {
     await client.query(readFileSync(join(backendDir, 'test/sql/neon-auth.sql'), 'utf8'))
     // Fresh data every run; specs use unique names so parallel projects don't collide.
     await client.query('TRUNCATE services, transactions, categories, users, neon_auth.account, neon_auth."user" CASCADE')
+    // Someone for users.spec.ts to manage: one per project, so mobile and desktop never collide.
+    await client.query(`
+      INSERT INTO users (id, external_id, email, name, updated_at) VALUES
+        (gen_random_uuid(), 'e2e-guest-mobile', 'convidado-mobile@e2e.test', 'Convidado mobile', now()),
+        (gen_random_uuid(), 'e2e-guest-desktop', 'convidado-desktop@e2e.test', 'Convidado desktop', now())`)
   } finally {
     await client.end()
   }

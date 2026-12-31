@@ -11,7 +11,7 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
   return <>{children}</>
 }
 
-function AuthSplash() {
+export function AuthSplash() {
   const { colors, isDark } = useTheme()
   return (
     <div
