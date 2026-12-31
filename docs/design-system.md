@@ -4,7 +4,7 @@ Regras para criar ou alterar telas do Ordin. Valem para celular, tablet e laptop
 
 ## Princípios
 
-1. **Nada rola para o lado.** Se não cabe, quebra a linha, empilha ou vira cartão.
+1. **Nada rola para o lado.** Se não cabe, quebra a linha, empilha ou vira cartão. Única exceção: o gráfico por dia, em mês com muitos dias (ver [Gráficos](#gráficos)).
 2. **O conteúdo decide o layout, não a janela.** O menu lateral vai de 64 a 320 px, então a mesma janela pode ter larguras úteis bem diferentes.
 3. **Dedo não é mouse.** Um tablet deitado costuma passar de 1024 px e continua precisando de alvos de 44 px.
 4. **A ação principal fica sempre à vista.** Em formulários, só os campos rolam.
@@ -200,7 +200,8 @@ IBM Plex Sans em tudo, títulos incluídos. A hierarquia vem de tamanho e peso.
 - O eixo usa valores redondos e poucos rótulos. Se as datas não couberem, mostre uma a cada duas ou três.
 - Receita e despesa usam `chartIncome` e `chartExpense`, na mesma escala e com a receita sempre à esquerda. Os dois tons têm claridade diferente, para quem não distingue verde de vermelho. Não os troque por `income` e `expense`.
 - Fatias por categoria usam `chartCategories`, na ordem, da maior para a menor. São 12 cores, e as seguidas na lista se distinguem também para daltônicos. Não as repita: da 13ª em diante, use `textMuted`. O nome e o valor ficam sempre na legenda.
-- Em telas de toque, o valor fica em cima da barra. Se não couberem todos, aparece só o do dia tocado. O toque vale na coluna inteira. No computador, uma caixa mostra os valores somente com o mouse sobre as barras do dia (uma área única cobre as duas, com no mínimo 24 px de altura): à direita do cursor, ou à esquerda se for sair do gráfico.
+- O anel por categoria cresce com o cartão, de 184 a 300 px, só com o espaço que sobra da legenda: os nomes têm prioridade. Com o mouse sobre uma fatia, uma caixa mostra nome, valor exato e porcentagem. As fatias finas demais para o mouse dividem um pouco do espaço da anterior.
+- Em telas de toque e janelas com menos de 1024 px, o valor fica em cima da barra. Sempre todos, sem precisar tocar. Se o mês tiver mais dias do que cabem (mínimo de 22 px por dia), o gráfico desliza para o lado dentro do cartão e abre nos dias mais recentes. No computador, uma caixa mostra os valores somente com o mouse sobre as barras do dia (uma área única cobre as duas, com no mínimo 24 px de altura): à direita do cursor, ou à esquerda se for sair do gráfico.
 - Sem dados, troque os gráficos por **um** cartão curto que diz por que não há gráfico. Não os esconda sem explicar.
 
 ## Antes de entregar

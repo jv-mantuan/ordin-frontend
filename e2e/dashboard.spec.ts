@@ -171,12 +171,12 @@ test('each category of the donut has its own color, the same as in the legend', 
   // From the 13th on there is no other color to tell apart: neutral, never one already in use.
   expect(dark[12]).toBe(dark[13])
   expect(dark.slice(0, 12)).not.toContain(dark[12])
-  if (process.env.SHOTS) await page.locator('svg:has(path[data-donut-segment])').locator('xpath=../../..').screenshot({ path: `${process.env.SHOTS}/donut-${testInfo.project.name}-dark.png` })
+  if (process.env.SHOTS) await page.locator('svg:has(path[data-donut-segment])').locator('xpath=../../../..').screenshot({ path: `${process.env.SHOTS}/donut-${testInfo.project.name}-dark.png` })
 
   await page.getByRole('button', { name: 'Ativar tema claro' }).click()
   await expect.poll(async () => (await colorsOf())[0]).not.toBe(dark[0])
   expect(new Set((await colorsOf()).slice(0, 12)).size).toBe(12)
-  if (process.env.SHOTS) await page.locator('svg:has(path[data-donut-segment])').locator('xpath=../../..').screenshot({ path: `${process.env.SHOTS}/donut-${testInfo.project.name}-light.png` })
+  if (process.env.SHOTS) await page.locator('svg:has(path[data-donut-segment])').locator('xpath=../../../..').screenshot({ path: `${process.env.SHOTS}/donut-${testInfo.project.name}-light.png` })
 })
 
 test('a transaction on the 1st counts in its own month and day', async ({ page, request }, testInfo) => {

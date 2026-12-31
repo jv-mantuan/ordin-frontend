@@ -180,7 +180,7 @@ Como os dados circulam, as chaves de cache e as regras de data: [documentação 
 
 - Tela com login usa `Page`; formulário usa `FormDialog`; botões usam `Button` e `IconButton`.
 - Nunca use `confirm()`, `alert()` ou `prompt()` do navegador: use `useConfirm()` e os modais próprios.
-- Nada rola para o lado. Listas viram cartões conforme a largura **do conteúdo** (`useElementWidth`), porque o menu lateral muda de tamanho.
+- Nada rola para o lado, exceto o gráfico por dia em mês com muitos dias. Listas viram cartões conforme a largura **do conteúdo** (`useElementWidth`), porque o menu lateral muda de tamanho.
 - Alvos de 44 px quando `isTouch` (`useBreakpoint`), inclusive em tablets deitados com mais de 1024 px.
 - `100dvh`, nunca `100vh`.
 - `textMuted` só para decoração: não tem contraste para texto.

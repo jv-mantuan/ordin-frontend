@@ -93,7 +93,7 @@ function findProblems(page: Page, touch: boolean) {
       const box = el.getBoundingClientRect()
       if (!box.width || !box.height || style.visibility === 'hidden') continue
       // Clipped or scrolling sideways. An ellipsis is a deliberate, visible cut.
-      if (style.overflowX !== 'visible' && style.textOverflow !== 'ellipsis' && box.width > 1 && el.clientWidth && el.scrollWidth > el.clientWidth + 1) {
+      if (style.overflowX !== 'visible' && !el.hasAttribute('data-scroll-x') && style.textOverflow !== 'ellipsis' && box.width > 1 && el.clientWidth && el.scrollWidth > el.clientWidth + 1) {
         problems.push(`sideways overflow of ${el.scrollWidth - el.clientWidth}px: ${name(el)}`)
       }
       if (style.position !== 'fixed' && el.closest('svg') === null && (box.right > innerWidth + 1 || box.left < -1)) {
@@ -254,25 +254,56 @@ test.describe('dashboard totals on a phone', () => {
 
 test.describe('chart on a phone', () => {
   test.use({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true })
-  test('a full month on a phone shows the values of the day tapped, inside the chart', async ({ page }) => {
+  test('a full month on a phone writes every value and scrolls inside the card, latest days first', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-11-14T12:00:00-03:00'))
     await mockApi(page)
     await page.goto('/')
-    await expect(page.getByText('Toque em um dia')).toBeVisible()
-    for (const day of ['01', '15', '30']) {
-      await page.locator(`[data-day="2026-11-${day}"]`).tap()
-      await expect(page.locator('svg [data-value]')).toHaveCount(2)
-      await shot(page, `chart-day-${day}`)
-      const chart = (await page.locator('svg:has([data-day])').boundingBox())!
-      for (const value of await page.locator('svg [data-value]').all()) {
-        const box = (await value.boundingBox())!
-        expect(box.x).toBeGreaterThanOrEqual(chart.x - 1)
-        expect(box.x + box.width).toBeLessThanOrEqual(chart.x + chart.width + 1)
-        expect(box.y).toBeGreaterThanOrEqual(chart.y - 1)
-      }
-    }
+    // 30 days, an income and an expense in each.
+    await expect(page.locator('svg [data-value]')).toHaveCount(60)
+    await expect(page.getByText('Deslize para ver mais')).toBeVisible()
+    // Named and reachable by keyboard.
+    const scroller = page.getByRole('group', { name: 'Receitas e despesas por dia' })
+    await scroller.focus()
+    await expect(scroller).toBeFocused()
+    await expect(page.locator('[data-day="2026-11-30"] [data-value]').first()).toBeInViewport()
+    await expect(page.locator('[data-day="2026-11-01"] [data-value]').first()).not.toBeInViewport()
+    await shot(page, 'chart-full-month-end')
+    await page.locator('[data-scroll-x]').evaluate((el) => { el.scrollLeft = 0 })
+    await expect(page.locator('[data-day="2026-11-01"] [data-value]').first()).toBeInViewport()
+    await shot(page, 'chart-full-month-start')
+    // Only the chart scrolls, never the page.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
   })
 })
+
+for (const width of [360, 375, 430]) {
+  test.describe(`values on a phone (${width})`, () => {
+    test.use({ viewport: { width, height: 812 }, hasTouch: true, isMobile: true })
+    test('thirteen days still have every value written, without touching each other', async ({ page }) => {
+      await mockApi(page)
+      const day = (i: number) => `2026-11-${String(i * 2 + 1).padStart(2, '0')}`
+      const expenseByDay = Array.from({ length: 13 }, (_, i) => ({ day: day(i), total: 1234.56 + i * 90 }))
+      const incomeByDay = [0, 1, 6, 12].map((i) => ({ day: day(i), total: 2345.67 }))
+      await page.route('**/v1/transactions/summary?**', (route) => route.fulfill({
+        json: { data: { income: 9382.68, expense: 23069.28, balance: -13686.6, incomeByDay, expenseByDay,
+          expenseByCategory: [{ categoryId: 'c0', categoryName: 'Moradia', total: 23069.28 }],
+        }, metadata: { requestId: 'x', timestamp: '' } },
+      }))
+      await page.goto('/')
+      const values = page.locator('svg [data-value]')
+      await expect(values).toHaveCount(17)
+      await shot(page, `chart-13-days-${width}`)
+      const chart = (await page.locator('svg:has([data-day])').boundingBox())!
+      const centers = await values.evaluateAll((els) => els.map((el) => { const b = el.getBoundingClientRect(); return { x: b.x + b.width / 2, top: b.y } }))
+      centers.sort((a, b) => a.x - b.x)
+      for (const [i, { x, top }] of centers.entries()) {
+        expect(top).toBeGreaterThanOrEqual(chart.y - 1)
+        // Digits set upright are 8px across.
+        if (i) expect(x - centers[i - 1].x).toBeGreaterThanOrEqual(10)
+      }
+    })
+  })
+}
 
 test('with a mouse, the values of a day follow the pointer without leaving the window', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 900 })
@@ -294,6 +325,125 @@ test('with a mouse, the values of a day follow the pointer without leaving the w
     if (day === '30') expect(box.x + box.width).toBeLessThan(x + 4)
     else expect(box.x).toBeGreaterThan(x)
   }
+})
+
+for (const [width, ring] of [[1366, 184], [1920, 280], [2560, 300]] as const) {
+  test(`the category ring uses the room the legend leaves (${width})`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1080 })
+    await mockApi(page)
+    const names = ['Cartão de crédito', 'Financiamento', 'Transferência entre contas', 'Moradia', 'Pix', 'Impostos', 'Transporte', 'Alimentação', 'Saúde', 'Compras', 'Mercado', 'Investimentos']
+    await page.route('**/v1/transactions/summary?**', (route) => route.fulfill({
+      json: { data: { income: 0, expense: 7800, balance: -7800,
+        expenseByCategory: names.map((categoryName, i) => ({ categoryId: `c${i}`, categoryName, total: 1200 - i * 100 })),
+        incomeByDay: [], expenseByDay: [{ day: '2026-11-14', total: 7800 }],
+      }, metadata: { requestId: 'x', timestamp: '' } },
+    }))
+    await page.goto('/')
+    const chart = page.locator('svg:has([data-donut-segment])')
+    await expect(chart).toBeVisible()
+    await shot(page, `ring-${width}`)
+    expect((await chart.boundingBox())!.width).toBeGreaterThanOrEqual(ring - 1)
+    // Never at the cost of the names, nor moving the legend below. A small laptop already cuts the longest one.
+    const legend = page.getByTitle('Transferência entre contas')
+    if (width > 1366) expect(await legend.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
+    expect((await legend.boundingBox())!.x).toBeGreaterThan((await chart.boundingBox())!.x + ring - 1)
+  })
+}
+
+test('with a mouse, each slice of the category ring says its name, value and share', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 900 })
+  await mockApi(page)
+  // The last three are thinner than a pixel or two, and still have to be reachable.
+  const items = [['Cartão de crédito', 2500], ['Financiamento', 1400], ['Um nome de categoria bem comprido, daqueles que não cabem em uma linha só', 1000], ['Compras', 26.99], ['Mercado', 12.59], ['Investimentos', 3.63]] as const
+  const expense = items.reduce((sum, [, total]) => sum + total, 0)
+  await page.route('**/v1/transactions/summary?**', (route) => route.fulfill({
+    json: { data: { income: 0, expense, balance: -expense,
+      expenseByCategory: items.map(([categoryName, total], i) => ({ categoryId: `c${i}`, categoryName, total })),
+      incomeByDay: [], expenseByDay: [{ day: '2026-11-14', total: expense }],
+    }, metadata: { requestId: 'x', timestamp: '' } },
+  }))
+  await page.goto('/')
+  const ring = page.locator('svg:has([data-donut-segment])')
+  await expect(ring).toBeVisible()
+  const box = (await ring.boundingBox())!
+  const card = (await page.locator('div:has(> div > h2:text("Despesas por Categoria"))').boundingBox())!
+  const tooltip = page.locator('[data-tooltip]')
+  /** Middle of the band, at an angle counted clockwise from the top. */
+  const pointAt = (degrees: number) => {
+    const r = (box.width / 180) * 73
+    const angle = ((degrees - 90) * Math.PI) / 180
+    return [box.x + box.width / 2 + r * Math.cos(angle), box.y + box.height / 2 + r * Math.sin(angle)] as const
+  }
+  const seen = new Set<string>()
+  // Fine steps over the thin slices at the end, coarse ones over the rest.
+  for (const degrees of [60, 200, 320, ...Array.from({ length: 16 }, (_, i) => 356 + i * 0.25)]) {
+    await page.mouse.move(...pointAt(degrees))
+    await expect(tooltip).toBeVisible()
+    const text = (await tooltip.innerText()).replace(/\s+/g, ' ')
+    if (!seen.has(text)) await shot(page, `ring-hover-${seen.size}`)
+    seen.add(text)
+    const tip = (await tooltip.boundingBox())!
+    expect(tip.x).toBeGreaterThanOrEqual(card.x)
+    expect(tip.x + tip.width).toBeLessThanOrEqual(card.x + card.width)
+  }
+  expect([...seen]).toEqual([
+    'Cartão de crédito R$ 2.500,00 (50,6%)',
+    'Financiamento R$ 1.400,00 (28,3%)',
+    'Um nome de categoria bem comprido, daqueles que não cabem em uma linha só R$ 1.000,00 (20,2%)',
+    'Compras R$ 26,99 (0,5%)',
+    'Mercado R$ 12,59 (0,3%)',
+    'Investimentos R$ 3,63 (0,1%)',
+  ])
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await expect(tooltip).toHaveCount(0)
+})
+
+for (const totals of [[4000, 900, 60, 45, 30, 25, 20, 12, 10, 8], [5000, 70, 8, 8, 8], [500, 400, 300, 200, 100]]) {
+  test(`the tooltip names the slice under the mouse, not its neighbor (${totals.join(', ')})`, async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 900 })
+    await mockApi(page)
+    const expense = totals.reduce((sum, total) => sum + total, 0)
+    await page.route('**/v1/transactions/summary?**', (route) => route.fulfill({
+      json: { data: { income: 0, expense, balance: -expense, incomeByDay: [], expenseByDay: [{ day: '2026-11-14', total: expense }],
+        expenseByCategory: totals.map((total, i) => ({ categoryId: `c${i}`, categoryName: `Categoria ${i}`, total })),
+      }, metadata: { requestId: 'x', timestamp: '' } },
+    }))
+    await page.goto('/')
+    const ring = page.locator('svg:has([data-donut-segment])')
+    await expect(ring).toBeVisible()
+    const box = (await ring.boundingBox())!
+    let start = 0
+    for (const [i, total] of totals.entries()) {
+      const size = (total / expense) * 360
+      const angle = ((start + size / 2 - 90) * Math.PI) / 180
+      start += size
+      // Thinner than this, a slice is a line: it only has to be reachable nearby.
+      if (size < 1.5) continue
+      const r = (box.width / 180) * 73
+      await page.mouse.move(box.x + box.width / 2 + r * Math.cos(angle), box.y + box.height / 2 + r * Math.sin(angle))
+      await expect(page.locator('[data-tooltip]')).toContainText(`Categoria ${i}`)
+    }
+  })
+}
+
+test.describe('laptop with a mouse and a touch screen', () => {
+  test.use({ viewport: { width: 1366, height: 900 }, hasTouch: true })
+  test('tapping a day shows its values, tapping elsewhere hides them', async ({ page }) => {
+    await mockApi(page)
+    // The mouse is the main pointer: the page does not count as a touch screen.
+    await page.addInitScript(() => {
+      const original = window.matchMedia.bind(window)
+      window.matchMedia = (query) => original(query.replaceAll('(pointer: coarse)', '(max-width: 1px)'))
+    })
+    await page.goto('/')
+    await expect(page.locator('svg [data-day]')).toHaveCount(30)
+    await expect(page.locator('svg [data-value]')).toHaveCount(0)
+    const tooltip = page.locator('[data-tooltip]')
+    await page.locator('[data-hit="2026-11-15"]').tap()
+    await expect(tooltip).toContainText('15/11')
+    await page.getByRole('heading', { name: 'Dashboard', exact: true }).tap()
+    await expect(tooltip).toHaveCount(0)
+  })
 })
 
 test('native controls and the page background follow the theme', async ({ page }) => {

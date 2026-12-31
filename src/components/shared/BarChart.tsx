@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { radius } from '../../theme'
 import { useTheme } from '../../context/ThemeContext'
 import { useBreakpoint } from '../../hooks/useBreakpoint'
 import { useElementWidth } from '../../hooks/useElementWidth'
 import { CardTitle } from './CardTitle'
+import { ChartTooltip } from './ChartTooltip'
 
 export interface DayTotals {
   /** "YYYY-MM-DD" */
@@ -25,27 +26,30 @@ const AXIS_WIDTH = 72
 const LABEL_WIDTH = 48
 /** Half of a drawn "dd/mm", with some slack: the first and last stay this far from the edges, or they would be cut. */
 const LABEL_HALF = 18
-/** Space above the bars for the values of the chosen day. */
-const TAG_HEIGHT = 22
+/** Space above the tallest bar when no values are written there. */
+const TOP_ROOM = 26
+/** Narrowest day that fits two upright 11px values side by side. */
+const MIN_VALUES_SLOT = 22
+/** Width of a day once the chart has to scroll anyway: room to read without squeezing. */
+const SCROLL_SLOT = 28
 /** Generous width of one character of an 11px value, to know what fits before drawing it. */
 const CHAR_WIDTH = 6.5
 
 /**
  * Income and expense of each day, side by side on one scale. Income is always the left bar, so the pair
- * reads without telling green from red. The days share the width available: no sideways scroll.
+ * reads without telling green from red. The days share the width available.
  *
- * On touch screens the values sit on top of the bars: all of them while they fit, otherwise those of the
- * day tapped. With a mouse they follow the pointer while it is on a bar.
+ * On touch screens and narrow windows every value is always written on top of its bar. When the month has more days than fit
+ * that way, the chart scrolls sideways inside its card, starting at the latest days. On wider
+ * windows the values follow the mouse while it is on a bar, and there is never a scroll.
  */
 export function BarChart({ title, info, days }: BarChartProps) {
   const { colors } = useTheme()
-  const { isMobile, isTouch } = useBreakpoint()
+  const { isMobile, isTouch: allValues } = useBreakpoint()
   const [plotRef, width] = useElementWidth<HTMLDivElement>()
-  const [activeDay, setActiveDay] = useState<string | null>(null)
-  /** Where the mouse is over the plot; null when the day was tapped. */
-  const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null)
-
-  const [tipRef, tipWidth] = useElementWidth<HTMLDivElement>()
+  const scrollRef = useRef<HTMLDivElement>(null)
+  /** The day under the mouse, or tapped, and where over the plot. */
+  const [hover, setHover] = useState<{ day: string; x: number; y: number } | null>(null)
 
   const count = Math.max(1, days.length)
   const values = days.flatMap((d) => [d.income, d.expense])
@@ -53,15 +57,16 @@ export function BarChart({ title, info, days }: BarChartProps) {
   const step = niceStep(highest / 5)
   const ticks = Array.from({ length: Math.max(1, Math.ceil(highest / step)) + 1 }, (_, n) => n * step)
 
-  // Upright values need 12px per bar. With all of them written, the axis would only repeat them.
-  const allValues = isTouch && width / count >= 28
+  // With all the values written, the axis would only repeat them.
+  const scrolls = allValues && width > 0 && width / count < MIN_VALUES_SLOT
+  const chartWidth = scrolls ? count * SCROLL_SLOT : width
   const axisWidth = allValues ? 0 : AXIS_WIDTH
-  const slot = Math.max(0, width - axisWidth) / count
+  const slot = Math.max(0, chartWidth - axisWidth) / count
   const gap = slot > 16 ? 2 : 1
-  const barWidth = Math.max(0, Math.min(allValues ? 56 : 24, (slot * 0.8 - gap) / 2))
+  const barWidth = Math.max(0, Math.min(allValues ? 56 : 24, (slot * (allValues && slot < SCROLL_SLOT ? 0.86 : 0.8) - gap) / 2))
   const longest = Math.max(...values.map((v) => formatCurrency(v).length), 0) * CHAR_WIDTH
   const upright = allValues && longest > barWidth
-  const top = !allValues ? TAG_HEIGHT + 4 : upright ? longest + 10 : 20
+  const top = !allValues ? TOP_ROOM : upright ? longest + 10 : 20
   const plotHeight = (isMobile ? 226 : 276) - top
   const baseline = top + plotHeight
   // At least 2px: next to a salary, a small expense would vanish.
@@ -71,13 +76,25 @@ export function BarChart({ title, info, days }: BarChartProps) {
   const reach = Math.max(0, Math.min(4, (slot - pairWidth) / 2))
   const labelEvery = Math.max(1, Math.ceil(LABEL_WIDTH / Math.max(slot, 1)))
 
-  const activeIndex = allValues ? -1 : days.findIndex((d) => d.day === activeDay)
-  const active = activeIndex >= 0 ? days[activeIndex] : undefined
+  const hovered = allValues || !hover ? undefined : days.find((d) => d.day === hover.day)
 
-  const followMouse = (e: React.PointerEvent<SVGElement>) => {
+  const showValues = (e: React.PointerEvent<SVGElement>, day: string) => {
     const box = e.currentTarget.ownerSVGElement!.getBoundingClientRect()
-    setPointer({ x: e.clientX - box.left, y: e.clientY - box.top })
+    setHover({ day, x: e.clientX - box.left, y: e.clientY - box.top })
   }
+
+  // Values opened with a finger (a laptop with a touch screen) close when it touches anywhere else.
+  useEffect(() => {
+    const close = (e: PointerEvent) => { if (e.pointerType !== 'mouse') setHover(null) }
+    document.addEventListener('pointerdown', close)
+    return () => document.removeEventListener('pointerdown', close)
+  }, [])
+
+  // The latest days are the ones people look for first.
+  const lastDay = days[days.length - 1]?.day
+  useEffect(() => {
+    if (scrolls && scrollRef.current) scrollRef.current.scrollLeft = scrollRef.current.scrollWidth
+  }, [scrolls, lastDay])
 
   const series = [
     { key: 'income', label: 'Receitas', color: colors.chartIncome },
@@ -106,124 +123,96 @@ export function BarChart({ title, info, days }: BarChartProps) {
             {label}
           </span>
         ))}
-        {/* The day may have no date below it when there is no room for all of them. */}
-        {active && !pointer
-          ? <span style={{ marginLeft: 'auto', fontWeight: 600, color: colors.textPrimary }}>{formatDay(active.day)}</span>
-          : isTouch && !allValues && <span style={{ marginLeft: 'auto' }}>Toque em um dia</span>}
+        {scrolls && <span style={{ marginLeft: 'auto' }}>Deslize para ver mais</span>}
       </div>
 
       <div ref={plotRef} style={{ position: 'relative', height: `${baseline + 24}px`, minWidth: 0 }}>
         {width > 0 && (
-          <svg
-            aria-hidden="true"
-            width={width}
-            height={baseline + 24}
-            style={{ display: 'block' }}
-          >
-            {!allValues && ticks.map((value) => {
-              const y = baseline - (value / ticks[ticks.length - 1]) * plotHeight
-              return (
-                <g key={value}>
-                  <line x1={axisWidth} y1={y} x2={width} y2={y} stroke={colors.border} strokeWidth={1} />
-                  <text x={axisWidth - 8} y={y + 4} textAnchor="end" fontSize="11" fill={colors.textSecondary}>
-                    {formatTick(value)}
-                  </text>
-                </g>
-              )
-            })}
-
-            {days.map((d, i) => {
-              const left = axisWidth + slot * i
-              const center = left + slot / 2
-              const hitHeight = Math.max(24, heightOf(Math.max(d.income, d.expense)))
-              return (
-                <g key={d.day} data-day={d.day} onPointerUp={(e) => { if (e.pointerType !== 'mouse') { setPointer(null); setActiveDay(d.day) } }}>
-                  {/* Marks the day tapped, when its thin bars are lost among many. */}
-                  {i === activeIndex && !pointer && <rect x={center - pairWidth / 2 - reach} y={top} width={pairWidth + reach * 2} height={plotHeight} rx={3} fill={colors.textPrimary} opacity={0.08} />}
-                  {series.map(({ key, color }, n) => {
-                    const x = n === 0 ? center - gap / 2 - barWidth : center + gap / 2
-                    const labelX = x + barWidth / 2
-                    const labelY = baseline - heightOf(d[key]) - 6
-                    return (
-                      <g key={key}>
-                        <path data-bar={key} d={barPath(x, baseline, barWidth, heightOf(d[key]))} fill={color} />
-                        {allValues && d[key] > 0 && (
-                          <text
-                            data-value={key}
-                            x={labelX} y={labelY} fontSize="11" fontWeight="600" fill={colors.textPrimary}
-                            {...(upright
-                              ? { transform: `rotate(-90 ${labelX} ${labelY})`, dominantBaseline: 'central' }
-                              : { textAnchor: 'middle' })}
-                          >
-                            {formatCurrency(d[key])}
-                          </text>
-                        )}
-                      </g>
-                    )
-                  })}
-                  {i % labelEvery === 0 && (
-                    <text x={Math.max(LABEL_HALF, Math.min(center, width - LABEL_HALF))} y={baseline + 18} textAnchor="middle" fontSize="11" fill={colors.textSecondary}>
-                      {formatDay(d.day)}
+          <div ref={scrollRef} data-scroll-x={scrolls || undefined} {...(scrolls && { tabIndex: 0, role: 'group', 'aria-label': title })} style={{ overflowX: scrolls ? 'auto' : 'visible' }}>
+            <svg
+              aria-hidden="true"
+              width={chartWidth}
+              height={baseline + 24}
+              style={{ display: 'block' }}
+            >
+              {!allValues && ticks.map((value) => {
+                const y = baseline - (value / ticks[ticks.length - 1]) * plotHeight
+                return (
+                  <g key={value}>
+                    <line x1={axisWidth} y1={y} x2={width} y2={y} stroke={colors.border} strokeWidth={1} />
+                    <text x={axisWidth - 8} y={y + 4} textAnchor="end" fontSize="11" fill={colors.textSecondary}>
+                      {formatTick(value)}
                     </text>
-                  )}
-                  {/* A finger needs the whole column; a mouse has to be on the bars. */}
-                  <rect
-                    x={left} y={0} width={slot} height={baseline + 24} fill="transparent"
-                  />
-                  {/* One area over both bars, as tall as the taller; at least 24px, or tiny bars could not be reached. */}
-                  <rect
-                    data-hit={d.day}
-                    x={center - pairWidth / 2 - reach} y={baseline - hitHeight}
-                    width={pairWidth + reach * 2} height={hitHeight} fill="transparent"
-                    onPointerEnter={(e) => { if (e.pointerType === 'mouse') { setActiveDay(d.day); followMouse(e) } }}
-                    onPointerMove={(e) => { if (e.pointerType === 'mouse') followMouse(e) }}
-                    onPointerLeave={(e) => { if (e.pointerType === 'mouse') { setActiveDay(null); setPointer(null) } }}
-                  />
-                </g>
-              )
-            })}
+                  </g>
+                )
+              })}
 
-            {/* Last, so it is drawn over the neighboring bars. */}
-            {active && !pointer && (
-              <DayValues
-                values={series.filter(({ key }) => active[key] > 0).map(({ key, color }) => ({ key, color, text: formatCurrency(active[key]), y: baseline - heightOf(active[key]) }))}
-                center={axisWidth + slot * (activeIndex + 0.5)}
-                min={axisWidth}
-                max={width}
-              />
-            )}
-          </svg>
+              {days.map((d, i) => {
+                const left = axisWidth + slot * i
+                const center = left + slot / 2
+                const hitHeight = Math.max(24, heightOf(Math.max(d.income, d.expense)))
+                return (
+                  <g key={d.day} data-day={d.day} onPointerUp={(e) => { if (!allValues && e.pointerType !== 'mouse') showValues(e, d.day) }}>
+                    {series.map(({ key, color }, n) => {
+                      const x = n === 0 ? center - gap / 2 - barWidth : center + gap / 2
+                      const labelX = x + barWidth / 2
+                      const labelY = baseline - heightOf(d[key]) - 6
+                      return (
+                        <g key={key}>
+                          <path data-bar={key} d={barPath(x, baseline, barWidth, heightOf(d[key]))} fill={color} />
+                          {allValues && d[key] > 0 && (
+                            <text
+                              data-value={key}
+                              x={labelX} y={labelY} fontSize="11" fontWeight="600" fill={colors.textPrimary}
+                              {...(upright
+                                ? { transform: `rotate(-90 ${labelX} ${labelY})`, dominantBaseline: 'central' }
+                                : { textAnchor: 'middle' })}
+                            >
+                              {formatCurrency(d[key])}
+                            </text>
+                          )}
+                        </g>
+                      )
+                    })}
+                    {i % labelEvery === 0 && (
+                      <text x={Math.max(LABEL_HALF, Math.min(center, chartWidth - LABEL_HALF))} y={baseline + 18} textAnchor="middle" fontSize="11" fill={colors.textSecondary}>
+                        {formatDay(d.day)}
+                      </text>
+                    )}
+                    {!allValues && (
+                      <>
+                        {/* A finger needs the whole column; a mouse has to be on the bars. */}
+                        <rect x={left} y={0} width={slot} height={baseline + 24} fill="transparent" />
+                        {/* One area over both bars, as tall as the taller; at least 24px, or tiny bars could not be reached. */}
+                        <rect
+                          data-hit={d.day}
+                          x={center - pairWidth / 2 - reach} y={baseline - hitHeight}
+                          width={pairWidth + reach * 2} height={hitHeight} fill="transparent"
+                          onPointerEnter={(e) => { if (e.pointerType === 'mouse') showValues(e, d.day) }}
+                          onPointerMove={(e) => { if (e.pointerType === 'mouse') showValues(e, d.day) }}
+                          onPointerLeave={(e) => { if (e.pointerType === 'mouse') setHover(null) }}
+                        />
+                      </>
+                    )}
+                  </g>
+                )
+              })}
+            </svg>
+          </div>
         )}
-        {active && pointer && (
-          <div
-            ref={tipRef}
-            data-tooltip
-            style={{
-              position: 'absolute',
-              // To the right of the pointer; to the left only when it would leave the chart.
-              left: pointer.x + 14 + tipWidth + 2 <= width ? pointer.x + 14 : Math.max(0, pointer.x - 14 - tipWidth - 2),
-              top: Math.min(Math.max(0, pointer.y - 36), baseline - 72),
-              pointerEvents: 'none',
-              background: colors.floatBg,
-              border: `1px solid ${colors.border}`,
-              boxShadow: colors.cardShadow,
-              borderRadius: radius.md,
-              padding: '8px 12px',
-              fontSize: '13px',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            <div style={{ fontWeight: 600, color: colors.textPrimary, marginBottom: '2px' }}>{formatDay(active.day)}</div>
+        {hover && hovered && (
+          <ChartTooltip pointer={hover} width={width} maxTop={baseline - 72}>
+            <div style={{ fontWeight: 600, color: colors.textPrimary, marginBottom: '2px' }}>{formatDay(hovered.day)}</div>
             {series.map(({ key, label, color }) => (
               <div key={key} style={{ display: 'flex', alignItems: 'center', gap: '6px', color: colors.textSecondary }}>
                 <span aria-hidden="true" style={{ width: '8px', height: '8px', borderRadius: '2px', background: color }} />
                 {label}
                 <span style={{ marginLeft: 'auto', paddingLeft: '12px', fontWeight: 600, color: colors.textPrimary, fontVariantNumeric: 'tabular-nums' }}>
-                  {formatCurrency(active[key])}
+                  {formatCurrency(hovered[key])}
                 </span>
               </div>
             ))}
-          </div>
+          </ChartTooltip>
         )}
       </div>
 
@@ -237,41 +226,6 @@ export function BarChart({ title, info, days }: BarChartProps) {
         </tbody>
       </table>
     </div>
-  )
-}
-
-interface DayValuesProps {
-  values: { key: string; color: string; text: string; y: number }[]
-  center: number
-  min: number
-  max: number
-}
-
-/** The values of one day, each above its bar: income to the left of the center, expense to the right. */
-function DayValues({ values, center, min, max }: DayValuesProps) {
-  const { colors } = useTheme()
-  const widths = values.map((v) => v.text.length * CHAR_WIDTH + 14)
-  const total = widths.reduce((sum, w) => sum + w, 0) + 2 * (values.length - 1)
-  // Near the edges the pair slides inwards instead of being cut.
-  const ideal = values.length === 2 ? center - widths[0] - 1 : center - total / 2
-  const start = Math.max(min, Math.min(ideal, max - total))
-  // At different heights they cannot touch, so each one stays right above its own bar.
-  const apart = values.length === 2 && Math.abs(values[0].y - values[1].y) >= TAG_HEIGHT
-  return (
-    <g pointerEvents="none">
-      {values.map((v, i) => {
-        const x = apart
-          ? Math.max(min, Math.min(center - widths[i] / 2, max - widths[i]))
-          : start + (i === 0 ? 0 : widths[0] + 2)
-        const y = v.y - TAG_HEIGHT - 2
-        return (
-          <g key={v.key} data-value={v.key}>
-            <rect x={x} y={y} width={widths[i]} height={TAG_HEIGHT - 2} rx={5} fill={colors.floatBg} stroke={v.color} />
-            <text x={x + widths[i] / 2} y={y + 14} textAnchor="middle" fontSize="11" fontWeight="600" fill={colors.textPrimary}>{v.text}</text>
-          </g>
-        )
-      })}
-    </g>
   )
 }
 
