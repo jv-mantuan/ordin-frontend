@@ -1,15 +1,20 @@
+import type { ReactNode } from 'react'
 import { NavLink } from 'react-router-dom'
 import { useTheme } from '../../context/ThemeContext'
+import { useAccess } from '../../hooks/useAccess'
+import type { Permission } from '../../types/user'
 
-const NAV_ITEMS = [
-  { to: '/', label: 'Dashboard', icon: <GridIcon /> },
-  { to: '/transacoes', label: 'Transações', icon: <ArrowsIcon /> },
-  { to: '/servicos', label: 'Serviços', icon: <BriefcaseIcon /> },
-  { to: '/categorias', label: 'Categorias', icon: <TagIcon /> },
+const NAV_ITEMS: { to: string; label: string; icon: ReactNode; permission: Permission }[] = [
+  { to: '/', label: 'Dashboard', icon: <GridIcon />, permission: 'basic' },
+  { to: '/transacoes', label: 'Transações', icon: <ArrowsIcon />, permission: 'basic' },
+  { to: '/servicos', label: 'Serviços', icon: <BriefcaseIcon />, permission: 'services' },
+  { to: '/categorias', label: 'Categorias', icon: <TagIcon />, permission: 'basic' },
+  { to: '/usuarios', label: 'Usuários', icon: <UsersIcon />, permission: 'master' },
 ]
 
 export function BottomNav() {
   const { colors } = useTheme()
+  const { can } = useAccess()
 
   return (
     <nav
@@ -31,7 +36,7 @@ export function BottomNav() {
         WebkitBackdropFilter: colors.glassBlur,
       }}
     >
-      {NAV_ITEMS.map(({ to, label, icon }) => (
+      {NAV_ITEMS.filter((item) => can(item.permission)).map(({ to, label, icon }) => (
         <NavLink
           key={to}
           to={to}
@@ -106,6 +111,14 @@ function TagIcon() {
     <svg width="20" height="20" viewBox="0 0 14 14" fill="none">
       <path d="M7.5 1.5H12.5V6.5L7 12a1 1 0 01-1.4 0L1.5 7.9a1 1 0 010-1.4L7.5 1.5z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
       <circle cx="10" cy="4" r="1.1" fill="currentColor" />
+    </svg>
+  )
+}
+function UsersIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 14 14" fill="none">
+      <circle cx="5.25" cy="4.5" r="2.25" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M1.25 12c.2-2.3 1.8-3.75 4-3.75s3.8 1.45 4 3.75M9.25 2.4a2.25 2.25 0 010 4.2M10.75 8.6c1.2.5 1.9 1.7 2 3.4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
     </svg>
   )
 }

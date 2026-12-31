@@ -5,16 +5,21 @@ import { DashboardPage } from './pages/Dashboard'
 import { TransactionsPage } from './pages/Transactions'
 import { CategoriesPage } from './pages/Categories'
 import { ServicesPage } from './pages/Services'
+import { UsersPage } from './pages/Users'
 import { ProfilePage } from './pages/Profile'
 import { LoginPage } from './pages/Login'
 import { SignupPage } from './pages/Signup'
 import { VerifyEmailPage } from './pages/VerifyEmail'
 import { ForgotPasswordPage } from './pages/ForgotPassword'
 import { ResetPasswordPage } from './pages/ResetPassword'
-import { ProtectedRoute } from './components/auth/ProtectedRoute'
+import { AuthSplash, ProtectedRoute } from './components/auth/ProtectedRoute'
+import { RequirePermission } from './components/auth/RequirePermission'
+import { StatusMessage } from './components/shared/StatusMessage'
+import { Spinner } from './components/shared/Spinner'
 import { ThemeProvider } from './context/ThemeProvider'
 import { AuthProvider } from './context/AuthProvider'
 import { useTheme } from './context/ThemeContext'
+import { useAccess } from './hooks/useAccess'
 import { useBreakpoint } from './hooks/useBreakpoint'
 import { ToastContainer } from 'react-toastify'
 import 'react-toastify/dist/ReactToastify.css'
@@ -49,6 +54,24 @@ export default function App() {
 function AppShell() {
   const { colors } = useTheme()
   const { isMobile } = useBreakpoint()
+  const { me, failed, isFetching, refetch } = useAccess()
+
+  // Nothing is drawn until the permissions are known, so no forbidden screen or menu item ever flashes.
+  if (failed) {
+    return (
+      <main style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', background: colors.appBackground }}>
+        <StatusMessage
+          title="Não foi possível carregar sua conta"
+          text="O servidor não respondeu. Verifique sua conexão e tente de novo."
+        >
+          <button type="button" className="status-action" disabled={isFetching} aria-busy={isFetching} onClick={() => void refetch()}>
+            {isFetching ? <><Spinner />Carregando…</> : 'Tentar de novo'}
+          </button>
+        </StatusMessage>
+      </main>
+    )
+  }
+  if (!me) return <AuthSplash />
 
   return (
     <>
@@ -62,10 +85,11 @@ function AppShell() {
         <Sidebar />
         <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
           <Routes>
-            <Route path="/" element={<DashboardPage />} />
-            <Route path="/transacoes" element={<TransactionsPage />} />
-            <Route path="/servicos" element={<ServicesPage />} />
-            <Route path="/categorias" element={<CategoriesPage />} />
+            <Route path="/" element={<RequirePermission permission="basic"><DashboardPage /></RequirePermission>} />
+            <Route path="/transacoes" element={<RequirePermission permission="basic"><TransactionsPage /></RequirePermission>} />
+            <Route path="/servicos" element={<RequirePermission permission="services"><ServicesPage /></RequirePermission>} />
+            <Route path="/categorias" element={<RequirePermission permission="basic"><CategoriesPage /></RequirePermission>} />
+            <Route path="/usuarios" element={<RequirePermission permission="master"><UsersPage /></RequirePermission>} />
             <Route path="/perfil" element={<ProfilePage />} />
           </Routes>
         </div>

@@ -1,17 +1,20 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { radius, spacing } from '../../theme'
 import { useTheme } from '../../context/ThemeContext'
+import { useAccess } from '../../hooks/useAccess'
+import type { Permission } from '../../types/user'
 import { useBreakpoint } from '../../hooks/useBreakpoint'
 import { useAuth } from '../../context/AuthContext'
 import { displayName, initials } from '../../lib/user'
 import { MoonIcon, SunIcon } from './TopBar'
 
-const NAV_ITEMS = [
-  { to: '/', label: 'Dashboard', icon: <GridIcon /> },
-  { to: '/transacoes', label: 'Transações', icon: <ArrowsIcon /> },
-  { to: '/servicos', label: 'Serviços', icon: <BriefcaseIcon /> },
-  { to: '/categorias', label: 'Categorias', icon: <TagIcon /> },
+const NAV_ITEMS: { to: string; label: string; icon: ReactNode; permission: Permission }[] = [
+  { to: '/', label: 'Dashboard', icon: <GridIcon />, permission: 'basic' },
+  { to: '/transacoes', label: 'Transações', icon: <ArrowsIcon />, permission: 'basic' },
+  { to: '/servicos', label: 'Serviços', icon: <BriefcaseIcon />, permission: 'services' },
+  { to: '/categorias', label: 'Categorias', icon: <TagIcon />, permission: 'basic' },
+  { to: '/usuarios', label: 'Usuários', icon: <UsersIcon />, permission: 'master' },
 ]
 
 const DEFAULT_WIDTH = 200
@@ -47,6 +50,7 @@ export function Sidebar() {
   const { colors, isDark, toggleTheme } = useTheme()
   const { isMobile } = useBreakpoint()
   const { user, signOut } = useAuth()
+  const { can } = useAccess()
   const navigate = useNavigate()
 
   const [collapsed, setCollapsed] = useState(() => readStored(COLLAPSED_KEY, (r) => r === 'true', false))
@@ -162,7 +166,7 @@ export function Sidebar() {
 
       {/* Nav */}
       <nav style={{ flex: 1, padding: '12px 8px', display: 'flex', flexDirection: 'column', gap: '2px', overflow: 'hidden' }}>
-        {NAV_ITEMS.map(({ to, label, icon }) => (
+        {NAV_ITEMS.filter((item) => can(item.permission)).map(({ to, label, icon }) => (
           <NavLink
             key={to}
             to={to}
@@ -400,6 +404,14 @@ function LogoutIcon() {
   return (
     <svg width="15" height="15" viewBox="0 0 14 14" fill="none">
       <path d="M5.5 1.5H2.5a1 1 0 00-1 1v9a1 1 0 001 1h3M9 4l3 3-3 3M12 7H5.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+function UsersIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+      <circle cx="5.25" cy="4.5" r="2.25" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M1.25 12c.2-2.3 1.8-3.75 4-3.75s3.8 1.45 4 3.75M9.25 2.4a2.25 2.25 0 010 4.2M10.75 8.6c1.2.5 1.9 1.7 2 3.4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
     </svg>
   )
 }
