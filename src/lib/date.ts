@@ -13,3 +13,24 @@ export function formatDateBR(iso: string): string {
   const [y, m, d] = iso.split('-')
   return `${d}/${m}/${y}`
 }
+
+/**
+ * Transactions store the clock time as if it were UTC, like their days (see TRANSACTION_TIME_ZONE):
+ * 14:30 is 14:30Z whatever the time zone of the browser. 00:00 stands for "no time".
+ */
+export function toInstant(day: string, time: string): string {
+  return new Date(`${day}T${time || '00:00'}:00.000Z`).toISOString()
+}
+
+/** The "HH:MM" of a transaction, or '' when it has no time. */
+export function timeOf(instant: string | Date): string {
+  const time = new Date(instant).toISOString().slice(11, 16)
+  return time === '00:00' ? '' : time
+}
+
+/** "31/12/2026 14:30", or only the date when there is no time. */
+export function formatTransactionDate(instant: string | Date): string {
+  const day = formatDateBR(new Date(instant).toISOString().slice(0, 10))
+  const time = timeOf(instant)
+  return time ? `${day} ${time}` : day
+}

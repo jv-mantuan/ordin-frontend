@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTransactionsInfinite, useCreateTransaction, useUpdateTransaction, useDeleteTransaction } from '../../hooks/useTransactions'
 import { LoadMore } from '../../components/shared/LoadMore'
 import { useCategories } from '../../hooks/useCategories'
@@ -21,7 +21,7 @@ import { radius } from '../../theme'
 import { useTheme } from '../../context/ThemeContext'
 import { transactionSchema } from '../../schemas/transaction.schema'
 import { formatBRL, parseAmount } from '../../lib/money'
-import { todayISO } from '../../lib/date'
+import { timeOf, toInstant, todayISO } from '../../lib/date'
 import { MAX_DATE, MIN_DATE } from '../../lib/period'
 import { transactionRange } from '../../lib/month'
 import { transactionsApi } from '../../api/transactions'
@@ -45,6 +45,7 @@ export function TransactionsPage() {
     amount: '',
     type: '0',
     date: '',
+    time: '',
     categoryId: '',
   })
   const { range, periodProps } = usePeriodFilter()
@@ -59,6 +60,7 @@ export function TransactionsPage() {
   const updateTransaction = useUpdateTransaction()
   const deleteTransaction = useDeleteTransaction()
   const queryClient = useQueryClient()
+  const timeInput = useRef<HTMLInputElement>(null)
 
 
 
@@ -77,6 +79,7 @@ export function TransactionsPage() {
       amount: '',
       type: '0',
       date: todayISO(),
+      time: '',
       categoryId: categories[0]?.id ?? '',
     })
     setIsCreateModalOpen(true)
@@ -90,6 +93,7 @@ export function TransactionsPage() {
       amount: formatBRL(Number(tx.amount)),
       type: String(tx.type),
       date: new Date(tx.date).toISOString().split('T')[0], // Extracting YYYY-MM-DD
+      time: timeOf(tx.date),
       categoryId: tx.categoryId || '',
     })
     setIsCreateModalOpen(true)
@@ -121,11 +125,18 @@ export function TransactionsPage() {
   }
 
   const handleSaveTransaction = useSingleRun(async () => {
+    // A half-typed time reaches the state as '', the same as a blank one: only the field knows.
+    if (timeInput.current?.validity.badInput) {
+      setFormError('Complete a hora ou deixe em branco.')
+      return
+    }
+
     const parsed = transactionSchema.safeParse({
       name: formData.name.trim(),
       amount: parseAmount(formData.amount),
       type: Number(formData.type),
       date: formData.date,
+      time: formData.time,
       categoryId: formData.categoryId,
     })
 
@@ -135,14 +146,10 @@ export function TransactionsPage() {
     }
 
     try {
-      const payload = {
-        ...parsed.data,
-        type: parsed.data.type as TransactionType,
-        date: new Date(parsed.data.date),
-      }
+      const { date, time, ...fields } = parsed.data
+      const payload = { ...fields, type: fields.type as TransactionType, date: new Date(toInstant(date, time)) }
 
       // A success message for something that is not on the list would look like a failure.
-      const { date } = parsed.data
       const hidden = (filter !== 'all' && filter !== payload.type) || (!!range.from && date < range.from) || (!!range.to && date > range.to)
       const note = hidden ? ' Ela não aparece na lista por causa dos filtros.' : ''
 
@@ -162,7 +169,7 @@ export function TransactionsPage() {
         return
       }
 
-      const payloadDate = new Date(parsed.data.date).getTime()
+      const payloadDate = new Date(toInstant(parsed.data.date, parsed.data.time)).getTime()
       // Look exactly at the saved instant, not at the latest page: a backdated entry may sit behind
       // hundreds of newer ones.
       const window = { from: new Date(payloadDate).toISOString(), to: new Date(payloadDate + 1).toISOString() }
@@ -315,24 +322,37 @@ export function TransactionsPage() {
                 />
               </FormField>
 
-              <FormField label="Categoria">
-                <select
-                  value={formData.categoryId}
+              <FormField label="Hora" hint="opcional">
+                <input
+                  ref={timeInput}
+                  type="time"
+                  value={formData.time}
                   onChange={(event) => {
-                    setFormData((current) => ({ ...current, categoryId: event.target.value }))
+                    setFormData((current) => ({ ...current, time: event.target.value }))
                     if (formError) setFormError(null)
                   }}
-                  style={selectStyle}
-                >
-                  <option value="">Selecione</option>
-                  {categories.map((category) => (
-                    <option key={category.id} value={category.id}>
-                      {category.name}
-                    </option>
-                  ))}
-                </select>
+                  style={inputStyle}
+                />
               </FormField>
             </div>
+
+            <FormField label="Categoria">
+              <select
+                value={formData.categoryId}
+                onChange={(event) => {
+                  setFormData((current) => ({ ...current, categoryId: event.target.value }))
+                  if (formError) setFormError(null)
+                }}
+                style={selectStyle}
+              >
+                <option value="">Selecione</option>
+                {categories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+              </select>
+            </FormField>
         </FormDialog>
       )}
     </>
