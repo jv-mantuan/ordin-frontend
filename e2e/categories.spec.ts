@@ -1,12 +1,10 @@
 import { expect, test, uniqueName } from './fixtures'
 
-// Known bug: on mobile the category sheet (zIndex 30, src/pages/Categories/index.tsx) sits under
-// BottomNav (z-index 50), which covers "Salvar". Remove this once the sheet is above the nav.
-test.fixme(({ isMobile }) => isMobile, 'category sheet is covered by BottomNav on mobile')
-
 test('create, rename and delete a category', async ({ page }, testInfo) => {
   const name = uniqueName(testInfo, 'Cat')
   const renamed = uniqueName(testInfo, 'Cat renomeada')
+  // The row's own button: the name alone may also appear in the "Última categoria" card.
+  const row = (category: string) => page.getByRole('button', { name: `Editar ${category}`, exact: true })
 
   await page.goto('/categorias')
 
@@ -15,7 +13,7 @@ test('create, rename and delete a category', async ({ page }, testInfo) => {
   await page.getByPlaceholder('Ex.: Alimentação').fill(name)
   await page.getByRole('button', { name: 'Salvar' }).click()
   await expect(page.getByText('Categoria criada com sucesso!')).toBeVisible()
-  await expect(page.getByText(name, { exact: true })).toBeVisible()
+  await expect(row(name)).toBeVisible()
 
   // Rename
   await page.getByRole('button', { name: `Editar ${name}` }).click()
@@ -23,12 +21,22 @@ test('create, rename and delete a category', async ({ page }, testInfo) => {
   await page.getByPlaceholder('Ex.: Alimentação').fill(renamed)
   await page.getByRole('button', { name: 'Salvar' }).click()
   await expect(page.getByText('Categoria atualizada com sucesso!')).toBeVisible()
-  await expect(page.getByText(renamed, { exact: true })).toBeVisible()
-  await expect(page.getByText(name, { exact: true })).toHaveCount(0)
+  await expect(row(renamed)).toBeVisible()
+  await expect(row(name)).toHaveCount(0)
 
-  // Delete (no confirmation dialog for categories)
+  // Delete: dismissing the confirmation keeps the category
+  let message = ''
+  page.once('dialog', (dialog) => {
+    message = dialog.message()
+    void dialog.dismiss()
+  })
   await page.getByRole('button', { name: `Excluir ${renamed}` }).click()
-  await expect(page.getByText(renamed, { exact: true })).toHaveCount(0)
+  expect(message).toContain('todas as transações dela')
+  await expect(row(renamed)).toBeVisible()
+
+  page.once('dialog', (dialog) => void dialog.accept())
+  await page.getByRole('button', { name: `Excluir ${renamed}` }).click()
+  await expect(row(renamed)).toHaveCount(0)
 })
 
 test('an empty name is rejected', async ({ page }) => {

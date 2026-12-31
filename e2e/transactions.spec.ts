@@ -1,5 +1,13 @@
 import { createCategoryViaApi, expect, test, uniqueName } from './fixtures'
 
+test('the new transaction form suggests the local date late at night', async ({ page }) => {
+  // 23:30 in São Paulo: in UTC it is already the 15th.
+  await page.clock.setFixedTime(new Date('2026-11-14T23:30:00-03:00'))
+  await page.goto('/transacoes')
+  await page.getByRole('button', { name: '+ Nova transação' }).click()
+  await expect(page.getByLabel('Data')).toHaveValue('2026-11-14')
+})
+
 test('create, edit and delete a transaction', async ({ page, request }, testInfo) => {
   const category = await createCategoryViaApi(request, uniqueName(testInfo, 'Cat tx'))
   const description = uniqueName(testInfo, 'Mercado')

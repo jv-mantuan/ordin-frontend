@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { transactionsApi } from '../api/transactions'
-import { localTimeZone, monthRange } from '../lib/month'
+import { monthRange, TRANSACTION_TIME_ZONE } from '../lib/month'
 import type { TransactionFilters, TransactionRequest } from '../types/transaction'
 
 const KEY = ['transactions']
@@ -14,17 +14,17 @@ export const useTransactionsInfinite = (filters: TransactionFilters) =>
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   })
 
-/** Totals for the local calendar month of `month`, computed by the API. */
+/** Totals for the calendar month of `month`, computed by the API. */
 export const useTransactionsSummary = (month: Date) => {
   const { from, to } = monthRange(month)
-  const timeZone = localTimeZone()
+  const timeZone = TRANSACTION_TIME_ZONE
   return useQuery({
     queryKey: [...KEY, 'summary', from, to, timeZone],
     queryFn: () => transactionsApi.summary({ from, to, timeZone }).then((r) => r.data.data),
   })
 }
 
-/** The latest `limit` transactions of the local month of `month`. */
+/** The latest `limit` transactions of the calendar month of `month`. */
 export const useRecentTransactions = (month: Date, limit = 5) => {
   const { from, to } = monthRange(month)
   return useQuery({

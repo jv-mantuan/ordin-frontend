@@ -1,11 +1,12 @@
-/** The local calendar month containing `date`, as ISO instants: `from` inclusive, `to` exclusive. */
-export function monthRange(date: Date): { from: string; to: string } {
-  const from = new Date(date.getFullYear(), date.getMonth(), 1)
-  const to = new Date(date.getFullYear(), date.getMonth() + 1, 1)
-  return { from: from.toISOString(), to: to.toISOString() }
-}
+/**
+ * Transactions are calendar days stored as UTC midnight (the form sends "YYYY-MM-DD" as a UTC date),
+ * so months and days must be cut in UTC too. Local boundaries would push the 1st into the previous month.
+ */
+export const TRANSACTION_TIME_ZONE = 'UTC'
 
-/** The browser's IANA time zone (the API groups days in it). */
-export function localTimeZone(): string {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+/** The calendar month shown for `date` (its local year/month), as UTC instants: `from` inclusive, `to` exclusive. */
+export function monthRange(date: Date): { from: string; to: string } {
+  const from = new Date(Date.UTC(date.getFullYear(), date.getMonth(), 1))
+  const to = new Date(Date.UTC(date.getFullYear(), date.getMonth() + 1, 1))
+  return { from: from.toISOString(), to: to.toISOString() }
 }

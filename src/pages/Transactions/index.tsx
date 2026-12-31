@@ -11,6 +11,7 @@ import { useTheme } from '../../context/ThemeContext'
 import type { ThemeColors } from '../../context/ThemeContext'
 import { transactionSchema } from '../../schemas/transaction.schema'
 import { formatAmountInput, parseAmount } from '../../lib/money'
+import { todayISO } from '../../lib/date'
 import { transactionsApi } from '../../api/transactions'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'react-toastify'
@@ -60,7 +61,7 @@ export function TransactionsPage() {
       name: '',
       amount: '',
       type: '0',
-      date: new Date().toISOString().split('T')[0],
+      date: todayISO(),
       categoryId: categories[0]?.id ?? '',
     })
     setIsCreateModalOpen(true)
