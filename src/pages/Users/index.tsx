@@ -9,7 +9,8 @@ import { useAccess } from '../../hooks/useAccess'
 import { useConfirm } from '../../hooks/useConfirm'
 import { useElementWidth } from '../../hooks/useElementWidth'
 import { useUpdatePermissions, useUsersInfinite } from '../../hooks/useUsers'
-import { hasPermission } from '../../lib/access'
+import { errorMessage } from '../../lib/apiError'
+import { hasPermission, withPermission } from '../../lib/access'
 import { radius, spacing } from '../../theme'
 import type { Permission, UserDto } from '../../types/user'
 
@@ -19,13 +20,14 @@ const PERMISSIONS: { value: Permission; label: string; description: string }[] =
   { value: 'master', label: 'Master', description: 'Todas as telas e os usuários' },
 ]
 
+interface Change {
+  userId: string
+  permission: Permission
+  on: boolean
+}
+
 /** Below this the switch columns squeeze the name, so the three permissions go below it. */
 const TABLE_MIN_WIDTH = 600
-
-const errorMessage = (e: unknown) =>
-  typeof e === 'object' && e !== null && 'message' in e && e.message
-    ? String(e.message)
-    : 'Não foi possível salvar as permissões.'
 
 export function UsersPage() {
   const { colors } = useTheme()
@@ -36,7 +38,8 @@ export function UsersPage() {
   const loadMore = useCallback(() => void fetchNextPage(), [fetchNextPage])
   const update = useUpdatePermissions()
   const { confirm, confirmDialog } = useConfirm()
-  const [savingId, setSavingId] = useState<string | null>(null)
+  /** Changes still being saved, in order. The switches already show them, so a second press undoes the first. */
+  const [saving, setSaving] = useState<Change[]>([])
 
   const toggle = async (user: UserDto, permission: Permission, on: boolean) => {
     if (permission === 'master' && on) {
@@ -47,15 +50,15 @@ export function UsersPage() {
       })
       if (!yes) return
     }
-    const permissions = on ? [...user.permissions, permission] : user.permissions.filter((p) => p !== permission)
-    setSavingId(user.id)
+    const change = { userId: user.id, permission, on }
+    setSaving((changes) => [...changes, change])
     try {
-      await update.mutateAsync({ id: user.id, permissions })
+      await update.mutateAsync({ user, permission, on })
       toast.success(`Permissões de ${user.name} atualizadas.`)
     } catch (e) {
-      toast.error(errorMessage(e))
+      toast.error(errorMessage(e, 'Não foi possível salvar as permissões.'))
     } finally {
-      setSavingId(null)
+      setSaving((changes) => changes.filter((c) => c !== change))
     }
   }
 
@@ -65,15 +68,18 @@ export function UsersPage() {
 
   const renderSwitch = (user: UserDto, { value, label }: (typeof PERMISSIONS)[number]) => {
     const isSelf = user.id === me?.id
-    const impliedByMaster = value !== 'master' && user.permissions.includes('master')
+    const permissions = saving
+      .filter((c) => c.userId === user.id)
+      .reduce((granted, c) => withPermission(granted, c.permission, c.on), user.permissions)
+    const impliedByMaster = value !== 'master' && permissions.includes('master')
     const ownMaster = isSelf && value === 'master'
     const props = {
-      checked: hasPermission(user.permissions, value),
+      checked: hasPermission(permissions, value),
       label: `${label} para ${user.name}`,
       disabled: impliedByMaster || ownMaster,
       title: impliedByMaster ? 'Incluído no Master' : ownMaster ? 'Você não pode remover o seu próprio acesso master' : undefined,
-      // One change at a time; not `disabled`, or every control would flicker on each save.
-      onChange: (on: boolean) => { if (savingId === null) void toggle(user, value, on) },
+      // Never `disabled` while saving, or every control would flicker; changes wait for their turn.
+      onChange: (on: boolean) => void toggle(user, value, on),
     }
     return narrow ? <SwitchPill key={value} text={label} {...props} /> : <Switch {...props} />
   }
@@ -137,7 +143,7 @@ export function UsersPage() {
               {users.map((user, i) => (
                 <li
                   key={user.id}
-                  aria-busy={savingId === user.id}
+                  aria-busy={saving.some((c) => c.userId === user.id)}
                   style={{
                     display: 'grid',
                     gridTemplateColumns: narrow ? 'minmax(0, 1fr)' : columns,

@@ -152,7 +152,7 @@ test('a save whose answer is lost is recognized, but not mistaken for an equal o
 
   reachesApi = false
   await save()
-  await expect(dialog.getByText('Erro inesperado')).toBeVisible()
+  await expect(dialog.getByText('Sem resposta do servidor. Confira sua conexão e tente de novo.')).toBeVisible()
 })
 
 test.describe('time of the transaction', () => {

@@ -14,13 +14,10 @@ import {
 import { useConfirm } from "../../hooks/useConfirm";
 import { useInputStyle } from "../../hooks/useInputStyle";
 import { useSingleRun } from "../../hooks/useSingleRun";
+import { errorMessage } from "../../lib/apiError";
 import { categorySchema } from "../../schemas/category.schema";
 import { radius } from "../../theme";
 import { useTheme } from "../../context/ThemeContext";
-
-// The API client rejects with a plain { message, requestId }, not an Error.
-const errorMessage = (error: unknown, fallback: string) =>
-  typeof error === "object" && error !== null && "message" in error && error.message ? String(error.message) : fallback;
 
 export function CategoriesPage() {
   const { colors } = useTheme();
@@ -97,6 +94,7 @@ export function CategoriesPage() {
     if (!yes) return;
     try {
       await deleteCatgory.mutateAsync(categoryId);
+      toast.success("Categoria removida com sucesso!");
     } catch (error) {
       toast.error(errorMessage(error, "Não foi possível remover a categoria"));
     }
@@ -165,12 +163,6 @@ export function CategoriesPage() {
               onChange={(event) => {
                 setName(event.target.value);
                 if (formError) setFormError(null);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  void handleSaveCategory();
-                }
               }}
               placeholder="Ex.: Alimentação"
               style={inputStyle}

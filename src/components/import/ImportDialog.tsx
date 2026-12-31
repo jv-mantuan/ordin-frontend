@@ -5,6 +5,7 @@ import { useTheme } from '../../context/ThemeContext'
 import { useBreakpoint } from '../../hooks/useBreakpoint'
 import { useSingleRun } from '../../hooks/useSingleRun'
 import { useImportTransactions } from '../../hooks/useTransactions'
+import { errorMessage, isUnanswered } from '../../lib/apiError'
 import { parseRows, SpreadsheetError, type ImportRow, type LineIssue } from '../../lib/importRows'
 import { readSpreadsheet } from '../../lib/readSpreadsheet'
 import { findRepeated, resolveRepeated } from '../../lib/repeatedRows'
@@ -94,10 +95,8 @@ export function ImportDialog({ file, onClose }: { file: File; onClose: () => voi
       }
       setStep({ name: 'done', result, alreadySaved })
     } catch (error) {
-      const { message = 'Não foi possível importar', status } = (error ?? {}) as { message?: string; status?: number }
-      // Without an answer, or with one from the gateway, it may have been saved.
-      const uncertain = status === undefined || status >= 502
-      setSaveError({ message: uncertain ? LOST_CONNECTION : message, uncertain })
+      const uncertain = isUnanswered(error)
+      setSaveError({ message: uncertain ? LOST_CONNECTION : errorMessage(error, 'Não foi possível importar'), uncertain })
     }
   })
 
