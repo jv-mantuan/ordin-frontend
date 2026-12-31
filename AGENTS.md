@@ -1,6 +1,6 @@
-# CLAUDE.md
+# AGENTS.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file provides guidance to AI agents, including Claude Code (`CLAUDE.md` points here), when working with code in this repository.
 
 ## Commands
 
@@ -25,18 +25,19 @@ pnpm test:bypass-guard # Prova que o bypass de auth do e2e não entra num build
 - **@tanstack/react-query v5** — QueryClient configurado em `src/main.tsx`
 - **axios** — cliente HTTP em `src/api/client.ts`
 - **zod v4** — schemas em `src/schemas/`
-- **react-hook-form** + **@hookform/resolvers** — formulários (ainda não implementados nas páginas)
+- **react-hook-form** + **@hookform/resolvers** — telas de acesso e Perfil. Transações, categorias e serviços usam estado local e `safeParse`
 
 ## TypeScript Configuration
 
-Two tsconfig files via project references:
+Three tsconfig files via project references:
 
 - `tsconfig.app.json` — app source code (target ES2023, strict, `noUnusedLocals`, `noUnusedParameters`)
 - `tsconfig.node.json` — Vite config only
+- `tsconfig.e2e.json` — specs and Playwright configs
 
 ## Environment Variables
 
-- `VITE_API_URL` — base URL do backend (default: `https://localhost:54732`; a API NestJS roda em `http://localhost:3000`)
+- `VITE_API_URL` — base URL do backend. Use `http://localhost:3000`: sem a variável, vale `https://localhost:54732`, endereço da antiga API .NET; vazia, como vem no `.env.example`, as chamadas vão para o próprio Vite
 - `VITE_NEON_AUTH_URL` — Auth URL do Neon Auth (Neon Console → Auth → Configuration; uma por branch — use a branch `dev` localmente)
 - Criar `.env.local` para sobrescrever localmente (ver `.env.example`).
 
@@ -64,7 +65,7 @@ Two tsconfig files via project references:
   - Localmente reaproveita uma API já de pé na 3100 (`reuseExistingServer`), sem migrar nem truncar de novo; se mudou o backend, derrube-a.
 - **Bypass de auth (só e2e):** `src/lib/authBypass.ts`. Ativo só com `import.meta.env.DEV && VITE_AUTH_BYPASS === 'true'`. A sessão vem de `localStorage['ordin.e2e.session']` (sem chave = deslogado); `getAccessToken` manda um token fixo; `signOut`/`updateName` mexem só nessa chave.
   - **Nunca em produção:** `vite.config.ts` aborta `vite build` com a flag ligada, e `pnpm test:bypass-guard` verifica isso e que o bundle de produção não contém o código do bypass.
-- **Escrever um spec:** importe `test`/`expect` de `./fixtures`. Começa logado (fixture `signedIn`); para deslogado, `test.use({ signedIn: false })`. Use `uniqueName(testInfo, 'Prefixo')` para dados (mobile e desktop rodam em paralelo no mesmo usuário) e `createCategoryViaApi` para setup. Seletores por papel/label/texto pt-BR; botões só com ícone precisam de `aria-label`.
+- **Escrever um spec:** importe `test`/`expect` de `./fixtures`. Começa logado (fixture `signedIn`); para deslogado, `test.use({ signedIn: false })`. Use `uniqueName(testInfo, 'Prefixo')` para dados (mobile e desktop rodam em paralelo no mesmo usuário) e `createCategoryViaApi` para setup. As listas mostram 30 itens: apague no fim o que o teste criou, ou as sobras tiram da tela os dados de outro teste. Seletores por papel/label/texto pt-BR; botões só com ícone precisam de `aria-label`.
 - **Smoke com login real (opcional):** com os servidores de dev de pé (5173 + API 3000 com Neon), salve a sessão logando **à mão** na janela que abrir:
   ```bash
   pnpm exec playwright codegen --save-storage=e2e/.auth/real-user.json http://localhost:5173/login
@@ -75,30 +76,31 @@ Two tsconfig files via project references:
 
 ```text
 src/
-├── types/          # DTOs e tipos TypeScript (transaction.ts, category.ts)
-├── api/            # client.ts (axios) + transactions.ts + categories.ts
-├── schemas/        # Zod schemas para validação de formulários
-├── hooks/          # TanStack Query hooks (useTransactions, useCategories, etc.)
+├── types/          # DTOs e tipos do contrato com a API
+├── api/            # client.ts (axios) e as chamadas de cada área; devolvem a resposta do axios
+├── schemas/        # Schemas zod dos formulários
+├── hooks/          # TanStack Query (useTransactions, useServices…) e hooks de tela (useConfirm, useBreakpoint…)
+├── lib/            # Regras sem React: auth, access, apiError, money, date, month, period
+├── context/        # Auth e tema
 ├── components/
-│   ├── ui/         # Primitivos reutilizáveis (Button, Input, Badge) — a criar
-│   └── shared/     # Sidebar, TopBar, StatCard, BarChart, DonutChart,
-│                   # TransactionTable, CategoryPanel
-├── pages/
-│   ├── Dashboard/  # index.tsx — cards de saldo, gráficos, últimas transações
-│   └── Transactions/ # index.tsx — tabela filtrável por tipo
+│   ├── auth/       # Telas de acesso, ProtectedRoute e RequirePermission
+│   └── shared/     # Page, Button, FormDialog, Sidebar, BottomNav, tabelas, gráficos…
+├── pages/          # Uma pasta por tela
 └── theme.ts        # Tokens de cor, radius e spacing (usar sempre, nunca hardcodar)
 ```
+
+Como os dados circulam, as chaves de cache e as regras de data: [documentação do frontend](https://github.com/jv-mantuan/ordin-docs/blob/main/tecnico/frontend.md).
 
 ### Rotas
 
 | Path            | Componente                        |
 |-----------------|-----------------------------------|
-| `/`             | `DashboardPage`                   |
-| `/transacoes`   | `TransactionsPage`                |
-| `/categorias`   | `TransactionsPage` (placeholder)  |
-| `/receitas`     | `TransactionsPage` (placeholder)  |
-| `/configuracoes`| `PlaceholderPage`                 |
-| `/usuarios`     | `UsersPage` — só `master`         |
+| `/`             | `DashboardPage` — `basic`         |
+| `/transacoes`   | `TransactionsPage` — `basic`      |
+| `/categorias`   | `CategoriesPage` — `basic`        |
+| `/servicos`     | `ServicesPage` — `services`       |
+| `/usuarios`     | `UsersPage` — `master`            |
+| `/perfil`       | `ProfilePage` — qualquer pessoa conectada |
 | `/login`, `/signup` | públicas (Google + e-mail/senha) |
 | `/verificar-email` | pública — código de 6 dígitos (email no `location.state`) |
 | `/esqueci-senha`, `/redefinir-senha` | públicas — reset de senha por código |
@@ -114,34 +116,27 @@ src/
 
 ### API contract
 
-Todos os endpoints retornam `{ data: T, requestId: string }`.
-O interceptor de resposta em `client.ts` extrai `{ message, requestId, status }` nos erros.
+- Respostas com corpo vêm como `{ data: T, metadata: { requestId, timestamp } }`, e os erros, como `{ message, metadata }`. `DELETE` responde 204, sem corpo. As funções de `src/api/` devolvem a resposta do axios, e os hooks leem `r.data.data`.
+- Nos erros, o interceptor de `client.ts` rejeita com o objeto `{ message, requestId, status }`, que **não é** um `Error`. `status` fica indefinido quando não houve resposta. Leia a mensagem com `errorMessage()`, de `src/lib/apiError.ts`.
+- **Sem resposta não quer dizer que não gravou.** Em transações e serviços, o cadastro usa `createOnce()` e a edição usa `saveOrFind()`, que procuram o registro antes de mostrar o erro. Siga `src/hooks/useServices.ts` em um cadastro novo.
 
 ### Estilização
 
 - **Sem Tailwind instalado como plugin** — usar inline styles + tokens de `src/theme.ts`.
 - Gráficos feitos com SVG puro (sem biblioteca de charts).
-- Mock data dentro dos próprios componentes `BarChart` e `DonutChart` — substituir quando o backend estiver pronto.
+- `BarChart` e `DonutChart` recebem os dados por props. Os totais vêm calculados da API: não some as páginas carregadas na tela.
 
 ## Screenshot Workflow
 
-- `pnpm dev` sobe na porta padrão do Vite (normalmente 5173).
-- Puppeteer instalado globalmente: `C:/nvm4w/nodejs/node_modules/puppeteer`
-- Para tirar screenshot manualmente:
-
-  ```js
-  const puppeteer = require('C:/nvm4w/nodejs/node_modules/puppeteer');
-  // ... launch, goto, screenshot
-  ```
-
-- Salvar em `./temporary screenshots/screenshot-N-label.png`
-- `serve.mjs` e `screenshot.mjs` **não existem** neste projeto — usar o dev server do Vite diretamente.
+- Use o Playwright, já instalado no projeto. `SHOTS=<pasta> pnpm test:e2e --project=responsive` salva as telas do app, os formulários de criação e as telas de login, cadastro e esqueci a senha, em todos os tamanhos.
+- Para telas ou estados específicos, use os servidores isolados do e2e (3100 e 5391). A 5173 e a 3000 podem ter dados reais: não crie registros por elas.
+- Salve em uma pasta temporária, fora do repositório.
 
 ## API Inspection
 
 - Antes de escrever código que dependa do contrato de um endpoint, use `curl` via Bash para inspecionar a resposta real.
-- O backend corre em `https://localhost:54732` (ou o valor de `VITE_API_URL`).
-- Exemplo: `curl -sk https://localhost:54732/v1/transactions`
+- O backend roda em `http://localhost:3000` (ou o valor de `VITE_API_URL`), com Swagger em `/docs`.
+- Exemplo: `curl -s http://localhost:3000/v1/transactions`. Com `AUTH_USE_NEON=true` na API, é preciso enviar um token.
 - Isso evita erros de tipo como enums numéricos vs strings, wrappers de resposta inesperados, etc.
 
 ## Always Do First
@@ -156,8 +151,8 @@ O interceptor de resposta em `client.ts` extrai `{ message, requestId, status }`
 
 ## Brand Assets
 
-- Always check the `brand_assets/` folder before designing.
-- Logo: `brand_assets/ordin-logo.png` (hexagonal dots + texto "ORDIN")
+- Always check the `public/brand_assets/` folder before designing.
+- Logo: `public/brand_assets/ordin-logo.png` (hexagonal dots + texto "ORDIN")
 - Paleta: tons de verde escuro — ver `src/theme.ts` para valores exatos.
 
 ## Anti-Generic Guardrails
