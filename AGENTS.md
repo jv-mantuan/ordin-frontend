@@ -84,6 +84,7 @@ src/
 ├── context/        # Auth e tema
 ├── components/
 │   ├── auth/       # Telas de acesso, ProtectedRoute e RequirePermission
+│   ├── import/     # Importação de planilha de transações
 │   └── shared/     # Page, Button, FormDialog, Sidebar, BottomNav, tabelas, gráficos…
 ├── pages/          # Uma pasta por tela
 └── theme.ts        # Tokens de cor, radius e spacing (usar sempre, nunca hardcodar)

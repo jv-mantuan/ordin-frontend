@@ -79,6 +79,14 @@ test('finds the separator in short files full of commas', async ({ page }) => {
   expect(rows).toMatchObject([{ name: 'Pão, leite', amount: 50 }, { name: 'Pão, ovo', amount: 5 }])
 })
 
+test('reads every row of a file with mixed line endings', async ({ page }) => {
+  const row = (name: string) => `${name};50,00;Despesa;31/12/2026;Casa`
+  const csv = `Descrição;Valor;Tipo;Data;Categoria\r\n${row('A')}\n${row('B')}\n${row('C')}`
+  const { rows, errors } = await read(page, 'a.csv', Buffer.from(csv))
+  expect(errors).toEqual([])
+  expect(rows).toMatchObject([{ line: 2, name: 'A', categoryName: 'Casa' }, { line: 3, name: 'B' }, { line: 4, name: 'C' }])
+})
+
 test('refuses misplaced quotes, which would hide the rows after them', async ({ page }) => {
   const row = (name: string) => `${name};50,00;Despesa;31/12/2026;Casa`
   const refusal = async (...names: string[]) =>

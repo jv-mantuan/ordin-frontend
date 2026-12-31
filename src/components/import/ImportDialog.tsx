@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'react-toastify'
 import { transactionsApi } from '../../api/transactions'
 import { useTheme } from '../../context/ThemeContext'
@@ -23,6 +23,8 @@ type Step =
   | { name: 'preview'; rows: ImportRow[]; result: ImportResult }
   | { name: 'done'; result: ImportResult; alreadySaved: boolean }
 
+/** Longer than the gap of a double press. */
+const SETTLE_MS = 500
 const NOTHING: ImportResult = { imported: 0, newCategories: [], skipped: [] }
 const LOST_CONNECTION = 'A conexão caiu e não sabemos se a importação terminou. Tente de novo: nada será duplicado.'
 
@@ -48,6 +50,15 @@ export function ImportDialog({ file, onClose }: { file: File; onClose: () => voi
   const importTransactions = useImportTransactions()
   const isSaving = importTransactions.isPending
   const flex = isMobile ? 1 : undefined
+  // The second half of a double press on "Continuar" lands on "Importar", or outside the dialog, now smaller.
+  const [settling, setSettling] = useState(false)
+  const settleTimer = useRef<number | undefined>(undefined)
+  const settle = () => {
+    window.clearTimeout(settleTimer.current)
+    setSettling(true)
+    settleTimer.current = window.setTimeout(() => setSettling(false), SETTLE_MS)
+  }
+  useEffect(() => () => window.clearTimeout(settleTimer.current), [])
 
   useEffect(() => {
     // Closed, or started again by StrictMode: a late answer must not change anything.
@@ -73,10 +84,13 @@ export function ImportDialog({ file, onClose }: { file: File; onClose: () => voi
     if (step.name !== 'repeated') return
     const rows = resolveRepeated(step.rows, step.choices)
     setStep({ name: 'reading' })
-    setStep(await preview(rows).then(
+    settle()
+    const next = await preview(rows).then(
       (result): Step => ({ name: 'preview', rows, result }),
       (error: unknown): Step => ({ name: 'refused', message: refusalOf(error) }),
-    ))
+    )
+    setStep(next)
+    settle()
   }
 
   const save = useSingleRun(async () => {
@@ -107,7 +121,7 @@ export function ImportDialog({ file, onClose }: { file: File; onClose: () => voi
     <Dialog
       title={step.name === 'done' ? 'Importação concluída' : step.name === 'repeated' ? 'Há registros repetidos na planilha' : `Importar planilha: ${file.name}`}
       maxWidth={520}
-      onClose={close}
+      onClose={() => { if (!settling) close() }}
       footer={
         <>
           {step.name === 'preview' && (
@@ -125,7 +139,7 @@ export function ImportDialog({ file, onClose }: { file: File; onClose: () => voi
             ) : (
               <>
                 <Button key="cancel" autoFocus onClick={close} disabled={isSaving} style={{ flex }}>Cancelar</Button>
-                <Button variant="primary" onClick={() => void save()} disabled={!canImport} busy={isSaving} style={{ flex }}>
+                <Button variant="primary" onClick={() => void save()} disabled={!canImport || settling} busy={isSaving} style={{ flex }}>
                   {isSaving ? 'Importando…' : saveError?.uncertain ? 'Tentar de novo' : canImport ? `Importar ${step.result.imported}` : 'Importar'}
                 </Button>
               </>

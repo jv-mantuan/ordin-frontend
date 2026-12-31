@@ -23,7 +23,8 @@ async function readXlsx(file: File): Promise<Cell[][]> {
 
 async function readCsv(file: File): Promise<Cell[][]> {
   const { default: Papa } = await import('papaparse')
-  const text = decode(await file.arrayBuffer())
+  // One kind of line ending: Papa Parse picks one for the whole file, and rows ending in another would be merged.
+  const text = decode(await file.arrayBuffer()).replace(/\r\n?/g, '\n')
   // From the header alone: commas in prices and descriptions would mislead a guess over the whole file.
   const titles = (delimiter: string) => Papa.parse<string[]>(text, { delimiter, preview: 1 }).data[0]?.length ?? 0
   const delimiter = titles(',') > titles(';') ? ',' : ';'

@@ -159,6 +159,27 @@ test.describe('equal rows', () => {
     await expect(page.getByText('3 transações serão importadas')).toBeVisible()
   })
 
+  test('a double press on Continuar neither imports nor closes the dialog', async ({ page }) => {
+    const saves: Body[] = []
+    await mockImport(page, (body) => {
+      if (!body.dryRun) saves.push(body)
+      return { imported: body.rows.length, newCategories: [], skipped: [] }
+    })
+    await choose(page, [line('A', 'Casa'), line('A', 'Casa')])
+    const question = page.getByRole('dialog', { name: REPEATED })
+    await question.getByRole('radio', { name: /separadamente$/ }).check()
+    const box = (await question.getByRole('button', { name: 'Continuar' }).boundingBox())!
+    // The same point twice: on phones it becomes the import button, on wide screens it is left outside the dialog.
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { clickCount: 2, delay: 20 })
+    await page.waitForTimeout(150)
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    await expect(page.getByText('2 transações serão importadas')).toBeVisible()
+    expect(saves).toHaveLength(0)
+    await page.getByRole('button', { name: 'Importar 2' }).click()
+    await expect(page.getByText('2 transações importadas.')).toBeVisible()
+    expect(saves).toHaveLength(1)
+  })
+
   test('keep the keyboard focus in the dialog and give it back at the end', async ({ page }, testInfo) => {
     const { name, category } = names(testInfo)
     await choose(page, [line(name, category), line(name, category)])
