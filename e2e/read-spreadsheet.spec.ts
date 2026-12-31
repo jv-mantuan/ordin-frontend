@@ -72,6 +72,23 @@ test('keeps a separator that is inside quotes', async ({ page }) => {
   expect(rows).toMatchObject([{ name: 'Mercado; feira', amount: 1234.5 }])
 })
 
+test('finds the separator in short files full of commas', async ({ page }) => {
+  const csv = 'Descrição;Valor;Tipo;Data;Hora;Categoria\r\nPão, leite;50,00;Despesa;31/12/2026;14:30;Casa\r\nPão, ovo;5,00;Despesa;31/12/2026;14:30;Casa\r\n'
+  const { refused, rows } = await read(page, 'a.csv', Buffer.from(csv))
+  expect(refused).toBeUndefined()
+  expect(rows).toMatchObject([{ name: 'Pão, leite', amount: 50 }, { name: 'Pão, ovo', amount: 5 }])
+})
+
+test('refuses misplaced quotes, which would hide the rows after them', async ({ page }) => {
+  const row = (name: string) => `${name};50,00;Despesa;31/12/2026;Casa`
+  const refusal = async (...names: string[]) =>
+    (await read(page, 'a.csv', Buffer.from(['Descrição;Valor;Tipo;Data;Categoria', ...names.map(row)].join('\n')))).refused
+  const message = 'Há aspas fora do lugar na linha 3. Corrija a linha e escolha o arquivo de novo.'
+  expect(await refusal('Pão', '"Bar" do Zé', 'Luz')).toBe(message)
+  expect(await refusal('Pão', '"Bar do Zé', 'Luz')).toBe(message)
+  expect(await refusal('Pão', '"Bar ""do"" Zé"', 'TV 32"')).toBeUndefined()
+})
+
 test('explains why a file cannot be read', async ({ page }) => {
   const refusal = async (name: string, bytes: Buffer) => (await read(page, name, bytes)).refused
   expect(await refusal('a.xls', Buffer.from('x'))).toBe('Use um arquivo .xlsx ou .csv.')

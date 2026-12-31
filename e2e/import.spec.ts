@@ -125,6 +125,53 @@ test.describe('equal rows', () => {
     await question.getByRole('button', { name: 'Continuar' }).click()
     await expect(page.getByText('2 transações serão importadas')).toBeVisible()
   })
+
+  test('the latest answer is the one applied to every group', async ({ page }, testInfo) => {
+    const { name, category } = names(testInfo)
+    await choose(page, ['A', 'A', 'B', 'B'].map((suffix) => line(`${name} ${suffix}`, category)))
+    const question = page.getByRole('dialog', { name: REPEATED })
+    const [a, b] = ['A', 'B'].map((suffix) => question.getByRole('group', { name: `${name} ${suffix}` }))
+    await a.getByRole('radio', { name: /separadamente$/ }).check()
+    await b.getByRole('radio', { name: /^Somar/ }).check()
+    await question.getByRole('button', { name: 'Aplicar a mesma escolha a todos' }).click()
+    await expect(a.getByRole('radio', { name: /^Somar/ })).toBeChecked()
+    await expect(b.getByRole('radio', { name: /^Somar/ })).toBeChecked()
+  })
+
+  test('cannot be summed when some are already in the app', async ({ page }, testInfo) => {
+    const { name, category } = names(testInfo)
+    await choose(page, [line(`${name} A`, category)])
+    await page.getByRole('button', { name: 'Importar 1' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+
+    await choose(page, ['A', 'A', 'A', 'B', 'B'].map((suffix) => line(`${name} ${suffix}`, category)))
+    const question = page.getByRole('dialog', { name: REPEATED })
+    const [a, b] = ['A', 'B'].map((suffix) => question.getByRole('group', { name: `${name} ${suffix}` }))
+    await expect(a.getByRole('radio', { name: 'Somar em uma só (1 já existe no app)' })).toBeDisabled()
+    // Applying a sum to all leaves that group without an answer.
+    await b.getByRole('radio', { name: /^Somar/ }).check()
+    await question.getByRole('button', { name: 'Aplicar a mesma escolha a todos' }).click()
+    await expect(a.getByRole('radio', { checked: true })).toHaveCount(0)
+    await expect(question.getByRole('button', { name: 'Continuar' })).toBeDisabled()
+    await a.getByRole('radio', { name: /separadamente$/ }).check()
+    await question.getByRole('button', { name: 'Continuar' }).click()
+    // Two of A and the sum of B.
+    await expect(page.getByText('3 transações serão importadas')).toBeVisible()
+  })
+
+  test('keep the keyboard focus in the dialog and give it back at the end', async ({ page }, testInfo) => {
+    const { name, category } = names(testInfo)
+    await choose(page, [line(name, category), line(name, category)])
+    const question = page.getByRole('dialog', { name: REPEATED })
+    await expect(question.getByRole('button', { name: 'Cancelar' })).toBeFocused()
+    await question.getByRole('radio', { name: /separadamente$/ }).check()
+    await question.getByRole('button', { name: 'Continuar' }).click()
+    await expect(page.getByText('2 transações serão importadas')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Cancelar' })).toBeFocused()
+    await page.getByRole('button', { name: 'Importar 2' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Importar planilha' })).toBeFocused()
+  })
 })
 
 test('lists the problems found here and by the API together, by row', async ({ page }) => {

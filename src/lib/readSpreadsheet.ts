@@ -24,7 +24,16 @@ async function readXlsx(file: File): Promise<Cell[][]> {
 async function readCsv(file: File): Promise<Cell[][]> {
   const { default: Papa } = await import('papaparse')
   const text = decode(await file.arrayBuffer())
-  return Papa.parse<string[]>(text, { delimitersToGuess: [';', ','], skipEmptyLines: false }).data
+  // From the header alone: commas in prices and descriptions would mislead a guess over the whole file.
+  const titles = (delimiter: string) => Papa.parse<string[]>(text, { delimiter, preview: 1 }).data[0]?.length ?? 0
+  const delimiter = titles(',') > titles(';') ? ',' : ';'
+  const { data, errors } = Papa.parse<string[]>(text, { delimiter, skipEmptyLines: false })
+  // The rows after a misplaced quote end up inside its cell: they would be left out without a word.
+  const misplaced = errors.find((error) => error.type === 'Quotes')
+  if (misplaced) {
+    throw new SpreadsheetError(`Há aspas fora do lugar na linha ${(misplaced.row ?? 0) + 1}. Corrija a linha e escolha o arquivo de novo.`)
+  }
+  return data
 }
 
 /** Excel in Portuguese saves "CSV" as Windows-1252, which is almost never valid UTF-8. */
