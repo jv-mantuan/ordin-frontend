@@ -119,7 +119,7 @@ Como os dados circulam, as chaves de cache e as regras de data: [documentação 
 
 - Respostas com corpo vêm como `{ data: T, metadata: { requestId, timestamp } }`, e os erros, como `{ message, metadata }`. `DELETE` responde 204, sem corpo. As funções de `src/api/` devolvem a resposta do axios, e os hooks leem `r.data.data`.
 - Nos erros, o interceptor de `client.ts` rejeita com o objeto `{ message, requestId, status }`, que **não é** um `Error`. `status` fica indefinido quando não houve resposta. Leia a mensagem com `errorMessage()`, de `src/lib/apiError.ts`.
-- **Sem resposta não quer dizer que não gravou.** Em transações e serviços, o cadastro usa `createOnce()` e a edição usa `saveOrFind()`, que procuram o registro antes de mostrar o erro. Siga `src/hooks/useServices.ts` em um cadastro novo.
+- **Sem resposta não quer dizer que não gravou.** Em transações e serviços, o cadastro usa `createOnce()` (`src/lib/createOnce.ts`): o `id` nasce ao abrir o formulário, e repetir o envio não cria outro registro. A edição usa `saveOrFind()`. Siga `src/hooks/useServices.ts` em um cadastro novo.
 
 ### Estilização
 

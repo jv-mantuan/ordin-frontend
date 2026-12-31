@@ -131,10 +131,14 @@ test('a refused save is explained even when an equal transaction exists', async 
 test('a save whose answer is lost is recognized, but not mistaken for an equal one', async ({ page, request }, testInfo) => {
   const category = await createCategoryViaApi(request, uniqueName(testInfo, 'Cat perdida'))
   const name = uniqueName(testInfo, 'Perdida')
-  let reachesApi = true
+  // 'answer': applied, but that answer is lost. 'request': nothing gets there.
+  let lose: 'answer' | 'request' | null = 'answer'
   await page.route(/\/v1\/transactions$/, async (route) => {
-    if (route.request().method() !== 'POST') return route.fallback()
-    if (reachesApi) await route.fetch()
+    if (route.request().method() !== 'POST' || !lose) return route.fallback()
+    if (lose === 'answer') {
+      lose = null
+      await route.fetch()
+    }
     await route.abort()
   })
   await page.goto('/transacoes')
@@ -150,7 +154,7 @@ test('a save whose answer is lost is recognized, but not mistaken for an equal o
   await expect(dialog).toHaveCount(0)
   await expect(page.getByText(name).first()).toBeVisible()
 
-  reachesApi = false
+  lose = 'request'
   await save()
   await expect(dialog.getByText('Sem resposta do servidor. Confira sua conexão e tente de novo.')).toBeVisible()
 })

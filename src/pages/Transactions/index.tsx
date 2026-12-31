@@ -27,6 +27,7 @@ import { timeOf, toInstant, todayISO } from '../../lib/date'
 import { isInRange, MAX_DATE, MIN_DATE } from '../../lib/period'
 import { transactionRange } from '../../lib/month'
 import { errorMessage } from '../../lib/apiError'
+import { newDraft } from '../../lib/createOnce'
 import { toast } from 'react-toastify'
 import type { TransactionWithCategoryNameDto } from '../../types/transaction'
 
@@ -71,11 +72,11 @@ export function TransactionsPage() {
     { label: 'Despesas', value: 1 },
   ]
 
-  /** What was on the list when the form was opened (see `useCreateTransaction`). */
-  const [listed, setListed] = useState<ReadonlySet<string>>(new Set())
+  /** Of the creation form that is open. */
+  const [draft, setDraft] = useState(() => newDraft([]))
 
   const openCreateModal = () => {
-    setListed(new Set(transactions.flatMap((tx) => tx.id ?? [])))
+    setDraft(newDraft(transactions.flatMap((tx) => tx.id ?? [])))
     setEditingId(null)
     setFormError(null)
     setFormData({
@@ -161,7 +162,7 @@ export function TransactionsPage() {
         await updateTransaction.mutateAsync({ id: editingId, data: payload })
         toast.success(`Transação atualizada com sucesso!${note}`)
       } else {
-        await createTransaction.mutateAsync({ data: payload, listed })
+        await createTransaction.mutateAsync({ data: payload, draft })
         toast.success(`Transação criada com sucesso!${note}`)
       }
       closeCreateModal()

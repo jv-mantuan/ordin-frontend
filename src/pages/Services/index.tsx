@@ -23,6 +23,7 @@ import {
   useUpdateService,
 } from '../../hooks/useServices'
 import { errorMessage } from '../../lib/apiError'
+import { newDraft, type Draft } from '../../lib/createOnce'
 import { todayISO } from '../../lib/date'
 import { isInRange } from '../../lib/period'
 import { useConfirm } from '../../hooks/useConfirm'
@@ -47,7 +48,7 @@ export function ServicesPage() {
   const { confirm, confirmDialog } = useConfirm()
   const [filter, setFilter] = useState<Filter>('scheduled')
   const { range, periodProps } = usePeriodFilter()
-  const [modal, setModal] = useState<{ service: ServiceDto } | { service: null; listed: ReadonlySet<string> } | null>(null)
+  const [modal, setModal] = useState<{ service: ServiceDto } | { service: null; draft: Draft } | null>(null)
   const [busy, setBusy] = useState<BusyRow | null>(null)
 
   const createService = useCreateService()
@@ -96,7 +97,7 @@ export function ServicesPage() {
       await updateService.mutateAsync({ id: modal.service.id, data })
       toast.success(`Serviço atualizado com sucesso!${note}`)
     } else {
-      await createService.mutateAsync({ data, listed: modal.listed })
+      await createService.mutateAsync({ data, draft: modal.draft })
       toast.success(`Serviço criado com sucesso!${note}`)
     }
     setModal(null)
@@ -126,7 +127,7 @@ export function ServicesPage() {
 
   const actions = (
     <>
-      <Button variant="primary" onClick={() => setModal({ service: null, listed: new Set(services.map((s) => s.id)) })} style={{ order: isMobile ? 0 : 1 }}>
+      <Button variant="primary" onClick={() => setModal({ service: null, draft: newDraft(services.map((s) => s.id)) })} style={{ order: isMobile ? 0 : 1 }}>
         + Novo serviço
       </Button>
       <Button

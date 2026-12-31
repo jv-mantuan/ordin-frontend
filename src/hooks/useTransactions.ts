@@ -1,7 +1,8 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { transactionsApi } from '../api/transactions'
 import type { ImportRow } from '../lib/importRows'
-import { createdWithin, createOnce, saveOrFind, type Creation } from '../lib/apiError'
+import { saveOrFind } from '../lib/apiError'
+import { createOnce } from '../lib/createOnce'
 import { monthRange, TRANSACTION_TIME_ZONE } from '../lib/month'
 import type { TransactionDto, TransactionFilters, TransactionRequest } from '../types/transaction'
 
@@ -58,15 +59,6 @@ const isSame = (saved: TransactionDto, data: TransactionRequest) =>
   saved.categoryId === data.categoryId &&
   new Date(saved.date).getTime() === data.date.getTime()
 
-/** Looks at the exact instant, newest first: a backdated entry may sit behind hundreds of others in the list. */
-async function findCreated({ data, listed }: Creation<TransactionRequest>, elapsed: () => number): Promise<TransactionDto | undefined> {
-  const from = data.date.toISOString()
-  const to = new Date(data.date.getTime() + 1).toISOString()
-  const { data: page, metadata } = (await transactionsApi.getPage({ from, to, limit: 100 })).data
-  const isNew = createdWithin(elapsed(), metadata.timestamp)
-  return page.items.find((t) => isNew(t) && isSame(t, data) && !listed.has(t.id ?? ''))
-}
-
 const updateTransaction = (id: string, data: TransactionRequest) =>
   saveOrFind<TransactionDto>(
     () => transactionsApi.update(id, data).then((r) => r.data.data),
@@ -77,9 +69,9 @@ const updateTransaction = (id: string, data: TransactionRequest) =>
   )
 
 const createTransaction = createOnce<TransactionRequest, TransactionDto>({
-  create: (data) => transactionsApi.create(data).then((r) => r.data.data),
+  create: (id, data) => transactionsApi.create({ id, ...data }).then((r) => r.data.data),
   update: updateTransaction,
-  find: findCreated,
+  isSame,
 })
 
 export const useCreateTransaction = () => useTransactionMutation(createTransaction)

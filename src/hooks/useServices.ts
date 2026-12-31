@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { servicesApi } from '../api/services'
-import { createdWithin, createOnce, saveOrFind, type Creation } from '../lib/apiError'
+import { saveOrFind } from '../lib/apiError'
+import { createOnce } from '../lib/createOnce'
 import type { DateRange } from '../lib/period'
 import type { ServiceDto, ServiceRequest, ServiceStatus } from '../types/service'
 
@@ -35,12 +36,6 @@ function useServiceMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult
 const isSame = (saved: ServiceDto, data: ServiceRequest) =>
   (Object.keys(data) as (keyof ServiceRequest)[]).every((key) => saved[key] === data[key])
 
-async function findCreated({ data, listed }: Creation<ServiceRequest>, elapsed: () => number): Promise<ServiceDto | undefined> {
-  const { data: page, metadata } = (await servicesApi.getPage({ from: data.date, to: data.date, limit: 100 })).data
-  const isNew = createdWithin(elapsed(), metadata.timestamp)
-  return page.items.find((s) => isNew(s) && isSame(s, data) && !listed.has(s.id))
-}
-
 const updateService = (id: string, data: ServiceRequest) =>
   saveOrFind<ServiceDto>(
     () => servicesApi.update(id, data).then((r) => r.data.data),
@@ -51,9 +46,9 @@ const updateService = (id: string, data: ServiceRequest) =>
   )
 
 const createService = createOnce<ServiceRequest, ServiceDto>({
-  create: (data) => servicesApi.create(data).then((r) => r.data.data),
+  create: (id, data) => servicesApi.create({ id, ...data }).then((r) => r.data.data),
   update: updateService,
-  find: findCreated,
+  isSame,
 })
 
 export const useCreateService = () => useServiceMutation(createService)
