@@ -127,6 +127,11 @@ for (const { name, width, height, touch, menu } of VIEWPORTS) {
         expect(await findProblems(page, touch)).toEqual([])
 
         if (screen.path === '/') {
+          await page.getByTitle('Escolher mês e ano').click()
+          await expect(page.getByRole('group', { name: 'Escolher mês e ano' })).toBeVisible()
+          await shot(page, `${name}-mes`)
+          expect(await findProblems(page, touch)).toEqual([])
+          await page.keyboard.press('Escape')
           for (const label of ['Receitas', 'Despesas', 'Saldo', 'Receitas e despesas por dia', 'Despesas por Categoria']) {
             await page.getByRole('button', { name: `Sobre ${label}`, exact: true }).click()
             const tip = (await page.getByRole('tooltip').boundingBox())!

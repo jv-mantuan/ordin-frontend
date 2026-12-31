@@ -36,6 +36,89 @@ test('the month title reads "Novembro de 2026" on one line', async ({ page }) =>
   await expect(title).toBeVisible()
 })
 
+test('the month title opens the months of a year, to jump without the arrows', async ({ page }, testInfo) => {
+  await page.clock.setFixedTime(new Date(2026, 10, 14, 12, 0))
+  await page.goto('/')
+  const title = page.getByRole('button', { name: 'Novembro de 2026' })
+  const panel = page.getByRole('group', { name: 'Escolher mês e ano' })
+  await expect(title).toHaveAttribute('aria-expanded', 'false')
+  await title.click()
+  await expect(panel.getByRole('button', { name: 'novembro de 2026', pressed: true })).toBeVisible()
+  await expect(panel.getByRole('button', { pressed: true })).toHaveCount(1)
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/mes-${testInfo.project.name}.png` })
+
+  await panel.getByRole('button', { name: 'Ano anterior' }).click()
+  await panel.getByRole('button', { name: 'Ano anterior' }).click()
+  await expect(panel.getByRole('button', { pressed: true })).toHaveCount(0)
+  // Nothing changes until a month is chosen.
+  await expect(title).toBeVisible()
+  const summary = page.waitForRequest((r) => r.url().includes('/v1/transactions/summary?'))
+  await panel.getByRole('button', { name: 'março de 2024' }).click()
+  expect(new URL((await summary).url()).searchParams.get('from')).toBe('2024-03-01T00:00:00.000Z')
+  await expect(panel).toHaveCount(0)
+  const march = page.getByRole('button', { name: 'Março de 2024' })
+  await expect(march).toBeFocused()
+
+  // The arrows go on from there, and the panel opens at the month in use.
+  await page.getByRole('button', { name: 'Mês anterior' }).click()
+  await page.getByRole('button', { name: 'Fevereiro de 2024' }).click()
+  await expect(panel.getByRole('button', { name: 'fevereiro de 2024', pressed: true })).toBeVisible()
+  await panel.getByRole('button', { name: 'Ir para o mês atual' }).click()
+  await expect(title).toBeVisible()
+})
+
+test('the months close without choosing: Esc, a press outside, Tab and the title itself', async ({ page }) => {
+  await page.goto('/')
+  const title = page.getByTitle('Escolher mês e ano')
+  const panel = page.getByRole('group', { name: 'Escolher mês e ano' })
+  const before = await title.textContent()
+  const ways = {
+    escape: async () => { await page.keyboard.press('Escape'); await expect(title).toBeFocused() },
+    outside: () => page.getByRole('heading', { name: 'Dashboard' }).click(),
+    title: () => title.click(),
+    tab: async () => {
+      await panel.getByRole('button', { name: 'Ir para o mês atual' }).focus()
+      await page.keyboard.press('Tab')
+    },
+  }
+  for (const [way, close] of Object.entries(ways)) {
+    await title.click()
+    await expect(panel, way).toBeVisible()
+    await close()
+    await expect(panel, way).toHaveCount(0)
+    await expect(title).toHaveText(before!)
+  }
+})
+
+test('the whole month panel can be reached on a phone held sideways', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile', 'only phones have the bottom bar')
+  // Without the summary the page is short, and the panel is what makes it scroll.
+  await page.route('**/v1/transactions**', (route) => route.fulfill({ status: 500, json: { message: 'Erro interno' } }))
+  await page.setViewportSize({ width: 812, height: 375 })
+  await page.goto('/')
+  await expect(page.getByRole('alert')).toBeVisible()
+  await page.getByTitle('Escolher mês e ano').click()
+  const button = page.getByRole('button', { name: 'Ir para o mês atual' })
+  await page.mouse.wheel(0, 2000)
+  await button.scrollIntoViewIfNeeded()
+  const covered = () => button.evaluate((el) => {
+    window.scrollTo(0, document.documentElement.scrollHeight)
+    const { left, width, bottom } = el.getBoundingClientRect()
+    return !el.contains(document.elementFromPoint(left + width / 2, bottom - 4))
+  })
+  await expect.poll(covered).toBe(false)
+})
+
+test('the month title already has its new name when it gets the focus back', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2026, 10, 14, 12, 0))
+  await page.goto('/')
+  const title = page.getByTitle('Escolher mês e ano')
+  await title.click()
+  await title.evaluate((el) => el.addEventListener('focus', () => { el.dataset.focusedAs = el.textContent ?? '' }))
+  await page.getByRole('button', { name: 'maio de 2026' }).click()
+  await expect(title).toHaveAttribute('data-focused-as', 'Maio de 2026')
+})
+
 test('the donut is drawn when all expenses are in one category', async ({ page }) => {
   await page.route('**/v1/transactions/summary?**', (route) =>
     route.fulfill({
