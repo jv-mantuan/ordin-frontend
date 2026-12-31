@@ -109,6 +109,7 @@ src/
 - `basic` = Dashboard, Transações e Categorias; `services` = Serviços; `master` = tudo + `/usuarios`. A API é quem garante (403); o front só acompanha.
 - `useAccess()` (`src/hooks/useAccess.ts`) lê `GET /v1/me`: `can(permissao)`, `home`. O `AppShell` só desenha depois que as permissões chegam.
 - Tela nova: envolva a rota em `<RequirePermission permission="…">` (`App.tsx`) e declare `permission` no item de menu em `Sidebar` **e** `BottomNav`.
+- **Antes de criar tela ou permissão nova**, leia `docs/pendencias.md`: há débitos de escalabilidade a resolver nesse momento.
 - Um 403 de permissão (`PERMISSION_DENIED_MESSAGE`, igual ao texto da API) recarrega `/v1/me`, e a tela aberta vira "Sem acesso".
 - No e2e a API responde sempre como master; para simular outro usuário, intercepte `/v1/me` (ver `e2e/permissions.spec.ts`).
 
