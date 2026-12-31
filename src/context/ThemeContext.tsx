@@ -33,6 +33,11 @@ export interface ThemeColors {
   /** Pair for charts: apart in lightness too, so color-blind readers can tell them. Not for text. */
   chartIncome: string
   chartExpense: string
+  /**
+   * Slices of a chart by category, the largest first. The order matters: consecutive colors are apart
+   * for color-blind readers too. Never repeat them; past the last one, use textMuted.
+   */
+  chartCategories: readonly string[]
   /** Solid background for what floats over content: tooltips, toasts. Cards are translucent and would let it show through. */
   floatBg: string
   /** Page background: the solid color plus soft green glows that show through the glass. */
@@ -76,6 +81,10 @@ export const darkColors: ThemeColors = {
   pendingFill: 'rgba(90, 171, 114, 0.4)',
   chartIncome: '#52b56e',
   chartExpense: '#cf4040',
+  chartCategories: [
+    '#9482f0', '#e8763a', '#12a5a5', '#c4930c', '#e0609a', '#8aa827',
+    '#4ea6d4', '#b0713a', '#bb63cc', '#e2585a', '#4a93ee', '#4fae6c',
+  ],
   floatBg: '#0f1a14',
   appBackground: '#0a1410',
   glassBlur: 'none',
@@ -114,6 +123,10 @@ export const lightColors: ThemeColors = {
   pendingFill: 'rgba(46, 125, 72, 0.3)',
   chartIncome: '#3aa15f',
   chartExpense: '#b93232',
+  chartCategories: [
+    '#6a4ce2', '#e8702a', '#009c9c', '#c98a00', '#e0669d', '#7fa012',
+    '#3fa9dc', '#96571f', '#a03fb0', '#c93a3f', '#2f7de0', '#1f8f4c',
+  ],
   floatBg: '#ffffff',
   appBackground: '#eef4f0',
   glassBlur: 'none',
