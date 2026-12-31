@@ -1,0 +1,22 @@
+# Render Blueprint for the frontend (free static site). Values marked `sync: false` are asked for
+# when the Blueprint is created. Vite inlines VITE_* at build time: changing one needs a redeploy.
+services:
+  - type: web
+    name: ordin-web
+    runtime: static
+    # pnpm through npx: no global install needed on the build machine. Keep the major in step
+    # with the local pnpm (lockfile v9).
+    buildCommand: npx --yes pnpm@11 install --frozen-lockfile && npx --yes pnpm@11 run build
+    staticPublishPath: ./dist
+    routes:
+      # React Router: every path is served by index.html (client-side routing).
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      # API on Render, e.g. https://ordin-api.onrender.com (no trailing slash).
+      - key: VITE_API_URL
+        sync: false
+      # Neon Auth URL of the production branch (same as the API's NEON_AUTH_URL).
+      - key: VITE_NEON_AUTH_URL
+        sync: false
