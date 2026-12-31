@@ -19,7 +19,8 @@ export const transactionsApi = {
   getById: (id: string) =>
     client.get<ApiResponse<TransactionWithCategoryNameDto>>(`/v1/transactions/${id}`),
 
-  create: (data: TransactionRequest) =>
+  /** `id` is chosen here: sent again, it returns the same record. */
+  create: (data: TransactionRequest & { id: string }) =>
     client.post<ApiResponse<TransactionDto>>('/v1/transactions', data),
 
   import: (data: ImportRequest) =>

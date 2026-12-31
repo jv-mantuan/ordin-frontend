@@ -146,9 +146,11 @@ test.describe('review fixes', () => {
       '/v1/transactions',
       Array.from({ length: 101 }, (_, i) => ({ name: `${prefix} nova ${i}`, amount: 1, type: 1, date: '2036-01-01T12:00:00Z', categoryId: category.id })),
     )
-    // The API saves it, but the browser never sees the response.
+    // The API saves it, but the browser never sees that response.
+    let first = true
     await page.route('**/v1/transactions', async (route) => {
-      if (route.request().method() !== 'POST') return route.fallback()
+      if (route.request().method() !== 'POST' || !first) return route.fallback()
+      first = false
       await route.fetch()
       await route.abort('connectionreset')
     })
@@ -164,5 +166,8 @@ test.describe('review fixes', () => {
 
     // Recovered: the modal closes instead of showing an error that invites a duplicate submit.
     await expect(page.getByText('Nova transação', { exact: true })).toHaveCount(0)
+    const saved = await request.get(`${E2E_API_URL}/v1/transactions?limit=100&from=2001-01-01T00:00:00Z&to=2001-01-02T00:00:00Z`, { headers: AUTH })
+    const names = ((await saved.json()).data.items as { name: string }[]).map((t) => t.name)
+    expect(names.filter((n) => n === `${prefix} antiga`)).toHaveLength(1)
   })
 })

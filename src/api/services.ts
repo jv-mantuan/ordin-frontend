@@ -12,7 +12,8 @@ export const servicesApi = {
 
   getById: (id: string) => client.get<ApiResponse<ServiceDto>>(`/v1/services/${id}`),
 
-  create: (data: ServiceRequest) => client.post<ApiResponse<ServiceDto>>('/v1/services', data),
+  /** `id` is chosen here: sent again, it returns the same record. */
+  create: (data: ServiceRequest & { id: string }) => client.post<ApiResponse<ServiceDto>>('/v1/services', data),
 
   update: (id: string, data: ServiceRequest) => client.put<ApiResponse<ServiceDto>>(`/v1/services/${id}`, data),
 
