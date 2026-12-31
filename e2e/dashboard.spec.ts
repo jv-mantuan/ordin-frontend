@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures'
+import { createCategoryViaApi, expect, test, uniqueName } from './fixtures'
 
 test('dashboard loads its data from the API', async ({ page }) => {
   const transactions = page.waitForResponse((r) => r.url().includes('/v1/transactions/summary?') && r.request().method() === 'GET')
@@ -58,4 +58,47 @@ test('the donut is drawn when all expenses are in one category', async ({ page }
   await expect(ring).toBeVisible()
   const box = (await ring.boundingBox())!
   expect(box.width).toBeGreaterThan(60)
+})
+
+test('a transaction on the 1st counts in its own month and day', async ({ page, request }, testInfo) => {
+  const category = await createCategoryViaApi(request, uniqueName(testInfo, 'Cat dia 1'))
+  const name = uniqueName(testInfo, 'Dia primeiro')
+  // A month no other spec uses, one per project: mobile and desktop share the same user.
+  const month = testInfo.project.name === 'mobile' ? 2 : 5
+  await page.clock.setFixedTime(new Date(2031, month, 15, 12, 0))
+  const mm = String(month + 1).padStart(2, '0')
+
+  await page.goto('/transacoes')
+  await page.getByRole('button', { name: '+ Nova transação' }).click()
+  await page.getByLabel('Descrição').fill(name)
+  await page.getByLabel('Valor').fill('77,31')
+  await page.getByLabel('Tipo').selectOption({ label: 'Despesa' })
+  await page.getByLabel('Data').fill(`2031-${mm}-01`)
+  await page.getByLabel('Categoria').selectOption({ label: category.name })
+  await page.getByRole('button', { name: 'Salvar' }).click()
+  await expect(page.getByText('Transação criada com sucesso!')).toBeVisible()
+
+  await page.goto('/')
+  await expect(page.getByText(name, { exact: true })).toBeVisible()
+  await expect(page.locator('svg').getByText(new RegExp(`^(01/${mm}|${mm}/01)/2031$`))).toBeVisible()
+  await page.getByRole('button', { name: 'Mês anterior' }).click()
+  await expect(page.getByText(name, { exact: true })).toHaveCount(0)
+})
+
+test('a failed summary shows an error instead of zeros, and can be retried', async ({ page }) => {
+  let fail = true
+  await page.route('**/v1/transactions/summary?**', (route) =>
+    fail
+      ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'Erro interno' }) })
+      : route.fallback(),
+  )
+  await page.goto('/')
+  await expect(page.getByText('Não foi possível carregar o resumo do mês. Verifique sua conexão.')).toBeVisible()
+  await expect(page.getByText('—', { exact: true })).toHaveCount(3)
+  await expect(page.getByText('Nenhum gasto contabilizado', { exact: false })).toHaveCount(0)
+
+  fail = false
+  await page.getByRole('button', { name: 'Tentar de novo' }).click()
+  await expect(page.getByText('Não foi possível carregar o resumo do mês. Verifique sua conexão.')).toHaveCount(0)
+  await expect(page.getByText('Despesas por Categoria')).toBeVisible()
 })

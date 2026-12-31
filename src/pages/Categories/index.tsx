@@ -80,6 +80,9 @@ export function CategoriesPage() {
   };
 
   const handleDeleteCategory = async (categoryId: string) => {
+    // The API deletes the category's transactions along with it, so say so before doing it.
+    const categoryName = categories.find((c) => c.id === categoryId)?.name ?? "";
+    if (!confirm(`Excluir a categoria "${categoryName}" e todas as transações dela? Não é possível desfazer.`)) return;
     try {
       await deleteCatgory.mutateAsync(categoryId);
     } catch (error) {

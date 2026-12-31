@@ -33,7 +33,18 @@ export function DashboardPage() {
 
   // Every number is computed by the API for the whole month (independent of any list page).
   const summary = useTransactionsSummary(currentDate)
-  const { data: recent = [], isLoading: txLoading } = useRecentTransactions(currentDate, 5)
+  const recentQuery = useRecentTransactions(currentDate, 5)
+  const recent = recentQuery.data ?? []
+  // Only when there is nothing to show: a failed background refresh keeps the last loaded numbers.
+  const summaryFailed = summary.isError && !summary.data
+  const recentFailed = recentQuery.isError && !recentQuery.data
+  const retrying = summary.isFetching || recentQuery.isFetching
+  const retry = () => {
+    if (summaryFailed) void summary.refetch()
+    if (recentFailed) void recentQuery.refetch()
+  }
+  /** "—" until the summary loads: R$ 0,00 would read as a real total. */
+  const money = (value: number) => (summary.data ? formatCurrency(value) : '—')
 
   const { totalIncome, totalExpense, balance, donutSegments, barChartData } = useMemo(() => {
     const s = summary.data
@@ -135,11 +146,61 @@ export function DashboardPage() {
         </div>
 
         <div key={currentDate.toISOString()} className="animate-fade" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0 }}>
+          {(summaryFailed || recentFailed) && (
+            <div
+              role="alert"
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: spacing.md,
+                background: colors.expenseSubtle,
+                border: `1px solid ${colors.expense}`,
+                borderRadius: radius.md,
+                padding: '10px 16px',
+                marginBottom: isMobile ? '14px' : '22px',
+                fontSize: '14px',
+                color: colors.textPrimary,
+              }}
+            >
+              <span>
+                {summaryFailed
+                  ? 'Não foi possível carregar o resumo do mês. Verifique sua conexão.'
+                  : 'Não foi possível carregar as últimas transações. Verifique sua conexão.'}
+              </span>
+              <button
+                type="button"
+                className="dashboard-retry"
+                onClick={retry}
+                disabled={retrying}
+                aria-busy={retrying}
+                style={{
+                  background: colors.bgCard,
+                  border: `1px solid ${colors.border}`,
+                  borderRadius: radius.md,
+                  color: colors.textPrimary,
+                  fontSize: '13px',
+                  fontWeight: 500,
+                  padding: '0 16px',
+                  minHeight: '44px',
+                  cursor: retrying ? 'default' : 'pointer',
+                }}
+              >
+                {retrying ? 'Carregando…' : 'Tentar de novo'}
+              </button>
+              <style>{`
+                .dashboard-retry:hover:not(:disabled) { opacity: 0.85; }
+                .dashboard-retry:active:not(:disabled) { transform: scale(0.97); }
+                .dashboard-retry:focus-visible { outline: 2px solid ${colors.accentGreenBright}; outline-offset: 2px; }
+              `}</style>
+            </div>
+          )}
           <div
             style={{
               display: 'grid',
               gridTemplateColumns: isSmall ? 'minmax(0, 1fr)' : 'minmax(0, 1.62fr) minmax(390px, 1fr)',
-              gridTemplateRows: isSmall ? 'auto' : 'auto minmax(450px, auto) auto',
+              gridTemplateRows: isSmall || summaryFailed ? 'auto' : 'auto minmax(450px, auto) auto',
               gap: isMobile ? '14px' : '22px',
               alignItems: 'stretch',
             }}
@@ -155,7 +216,7 @@ export function DashboardPage() {
             >
               <StatCard
                 label="Receitas"
-                value={formatCurrency(totalIncome)}
+                value={money(totalIncome)}
                 accent
                 sub={
                   <div style={{ display: 'flex', gap: '12px' }}>
@@ -165,7 +226,7 @@ export function DashboardPage() {
                   </div>
                 }
               />
-              <StatCard label="Despesas" value={formatCurrency(totalExpense)} />
+              <StatCard label="Despesas" value={money(totalExpense)} />
               <div style={{
                 background: colors.bgCard,
                 border: `1px solid ${colors.cardBorder}`, boxShadow: colors.cardShadow,
@@ -176,13 +237,14 @@ export function DashboardPage() {
                 <div>
                   <div style={{ fontSize: '16px', fontWeight: 600, color: colors.textSecondary, marginBottom: spacing.md }}>Saldo</div>
                   <div style={{ fontSize: isMobile ? '28px' : '36px', fontWeight: 700, color: colors.textPrimary, letterSpacing: '-0.03em', lineHeight: 1.05 }}>
-                    {formatCurrency(balance)}
+                    {money(balance)}
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* BarChart */}
+            {/* Charts: hidden when the summary failed, or they would claim the month has no expenses. */}
+            {!summaryFailed && <>
             <div style={{ minHeight: 0, minWidth: 0 }}>
               <BarChart title={`Despesas por dia - ${currentDate.toLocaleString('pt-BR', { month: 'long' })}`} expensesByDate={barChartData} />
             </div>
@@ -198,9 +260,10 @@ export function DashboardPage() {
             >
               <DonutChart segments={donutSegments} />
             </div>
+            </>}
 
             {/* Recent transactions */}
-            <div style={{
+            {!recentFailed && <div style={{
               gridColumn: isSmall ? '1' : '1 / -1',
               background: colors.bgCard,
               border: `1px solid ${colors.cardBorder}`, boxShadow: colors.cardShadow,
@@ -221,8 +284,8 @@ export function DashboardPage() {
                   Últimas Transações
                 </span>
               </div>
-              <TransactionTable transactions={recent} isLoading={txLoading} compact />
-            </div>
+              <TransactionTable transactions={recent} isLoading={recentQuery.isLoading} compact />
+            </div>}
           </div>
         </div>
         </div>{/* end inner padding wrapper */}
