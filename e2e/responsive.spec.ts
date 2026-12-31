@@ -39,7 +39,7 @@ async function mockApi(page: Page) {
   const categories = CATEGORY_NAMES.map((name, i) => ({ id: `c${i}`, name }))
   const transactions = Array.from({ length: 5 }, (_, i) => ({
     id: `t${i}`, name: i % 2 ? 'Mercado' : LONG, amount: i % 2 ? 87.9 : 123456.78, type: i % 3 ? 1 : 0,
-    date: '2026-11-10T00:00:00.000Z', categoryId: `c${i}`, categoryName: CATEGORY_NAMES[i],
+    date: `2026-11-10T${i % 2 ? '00:00' : '14:30'}:00.000Z`, categoryId: `c${i}`, categoryName: CATEGORY_NAMES[i],
   }))
   const services = (['scheduled', 'completed', 'cancelled'] as const).map((status, i) => ({
     id: `s${i}`, name: i ? 'Corte e escova' : LONG, clientName: 'Maria Aparecida dos Santos Oliveira', date: '2026-11-14',
@@ -54,6 +54,16 @@ async function mockApi(page: Page) {
     if (path === '/v1/me') return route.fulfill(envelope(me))
     if (path === '/v1/users') return route.fulfill(envelope({ items: users, nextCursor: null }))
     if (path === '/v1/categories') return route.fulfill(envelope(categories))
+    if (path === '/v1/transactions/import') {
+      const { rows } = route.request().postDataJSON() as { rows: { line: number }[] }
+      return route.fulfill(envelope({
+        imported: rows.length - 2, newCategories: CATEGORY_NAMES,
+        skipped: [
+          { line: rows[0].line + 100, reason: 'duplicate', message: 'Já existe no app.' },
+          { line: rows[0].line + 101, reason: 'limit', message: 'Fora do limite de 500 transações por importação.' },
+        ],
+      }))
+    }
     if (path === '/v1/transactions') return route.fulfill(envelope({ items: transactions, nextCursor: null }))
     if (path === '/v1/services') return route.fulfill(envelope({ items: services, nextCursor: null }))
     if (path === '/v1/services/summary') {
@@ -94,7 +104,8 @@ function findProblems(page: Page, touch: boolean) {
     for (const h of headings) if (h.scrollWidth > h.clientWidth + 1) problems.push(`title cut: ${name(h)}`)
     if (touch) {
       for (const el of Array.from(document.querySelectorAll<HTMLElement>('main button, main a, main select, main input, nav a, aside button, aside a, [role$=dialog] button, [role$=dialog] input'))) {
-        const box = el.getBoundingClientRect()
+        // Pressing the text of a radio chooses it too.
+        const box = ((el as HTMLInputElement).type === 'radio' && el.closest('label') || el).getBoundingClientRect()
         if (box.height && (box.height < 43.5 || box.width < 43.5)) {
           problems.push(`touch target ${Math.round(box.width)}x${Math.round(box.height)}: ${name(el)}`)
         }
@@ -172,6 +183,34 @@ for (const { name, width, height, touch, menu } of VIEWPORTS) {
         expect(await findProblems(page, touch)).toEqual([])
       })
     }
+
+    test('importing a spreadsheet fits', async ({ page }) => {
+      const row = (amount: string, n = '') => `${LONG} ${n};${amount};Despesa;31/12/2026;14:30;${CATEGORY_NAMES[0]}`
+      const csv = [
+        'Descrição;Valor;Tipo;Data;Hora;Categoria',
+        ...Array.from({ length: 3 }, () => row('123.456,78')), ...Array.from({ length: 2 }, () => row('9.999.999.999.999,00', 'B')),
+        ...Array.from({ length: 20 }, () => row('')),
+      ].join('\n')
+      const checkDialog = async (step: string, button: string) => {
+        const dialog = page.getByRole('dialog')
+        await expect(dialog.getByRole('button', { name: button })).toBeVisible()
+        await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+        await shot(page, `${name}-import-${step}`)
+        const box = (await dialog.boundingBox())!
+        expect(box.y).toBeGreaterThanOrEqual(0)
+        expect(box.y + box.height).toBeLessThanOrEqual(height + 1)
+        expect(await findProblems(page, touch)).toEqual([])
+      }
+      await page.goto('/transacoes')
+      await expect(page.getByRole('link', { name: 'Baixar modelo' })).toBeVisible()
+      await page.locator('input[type=file]').setInputFiles({ name: `${LONG}.csv`, mimeType: 'text/csv', buffer: Buffer.from(csv) })
+      await expect(page.getByRole('radio', { name: /passa do valor máximo/ })).toBeDisabled()
+      await checkDialog('repeated', 'Continuar')
+      for (const group of await page.getByRole('group', { name: LONG }).all()) await group.getByRole('radio').first().check()
+      await page.getByRole('button', { name: 'Continuar' }).click()
+      await expect(page.getByText('20 linhas com erro')).toBeVisible()
+      await checkDialog('preview', 'Importar 3')
+    })
   })
 }
 

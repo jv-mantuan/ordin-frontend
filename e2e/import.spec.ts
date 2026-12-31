@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import type { Page, Route, TestInfo } from '@playwright/test'
 import { createCategoryViaApi, E2E_API_URL, expect, test, uniqueName } from './fixtures'
 
@@ -255,4 +256,36 @@ test('an existing category is reused whatever the letter case', async ({ page, r
   await choose(page, [line(name, category.name.toUpperCase())])
   await expect(page.getByText('1 transação será importada')).toBeVisible()
   await expect(page.getByText(/categoria nova/)).toHaveCount(0)
+})
+
+test('downloads the template', async ({ page }) => {
+  const download = page.waitForEvent('download')
+  await page.getByRole('link', { name: 'Baixar modelo' }).click()
+  const file = await download
+  expect(file.suggestedFilename()).toBe('modelo-transacoes.xlsx')
+  expect(readFileSync(await file.path()).equals(readFileSync('public/modelo-transacoes.xlsx'))).toBe(true)
+})
+
+test('the same file can be chosen again after a correction', async ({ page }) => {
+  await mockImport(page, ({ rows }) => ({ imported: rows.length, newCategories: [], skipped: [] }))
+  // A real path: the browser only fires "change" for another file, or after the field was cleared.
+  for (let i = 0; i < 2; i++) {
+    const chooser = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: 'Importar planilha' }).click()
+    await (await chooser).setFiles('e2e/files/importacao.xlsx')
+    const dialog = page.getByRole('dialog', { name: 'Importar planilha: importacao.xlsx' })
+    await expect(dialog.getByText('1 transação será importada')).toBeVisible()
+    expect(await page.locator('input[type=file]').evaluate((el: HTMLInputElement) => el.value)).toBe('')
+    await dialog.getByRole('button', { name: 'Cancelar' }).click()
+    await expect(dialog).toHaveCount(0)
+  }
+})
+
+test('the template link looks like the button beside it', async ({ page }) => {
+  const look = (el: Element) => {
+    const { fontSize, fontSizeAdjust, fontWeight, height, color } = getComputedStyle(el)
+    return { fontSize, fontSizeAdjust, fontWeight, height, color }
+  }
+  const link = await page.getByRole('link', { name: 'Baixar modelo' }).evaluate(look)
+  expect(link).toEqual(await page.getByRole('button', { name: 'Importar planilha' }).evaluate(look))
 })

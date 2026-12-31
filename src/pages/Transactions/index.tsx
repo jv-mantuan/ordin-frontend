@@ -4,6 +4,7 @@ import { useTransactionsInfinite, useCreateTransaction, useUpdateTransaction, us
 import { LoadMore } from '../../components/shared/LoadMore'
 import { useCategories } from '../../hooks/useCategories'
 import { useBreakpoint } from '../../hooks/useBreakpoint'
+import { useButtonStyle } from '../../hooks/useButtonStyle'
 import { useConfirm } from '../../hooks/useConfirm'
 import { useInputStyle } from '../../hooks/useInputStyle'
 import { useSingleRun } from '../../hooks/useSingleRun'
@@ -36,6 +37,7 @@ export function TransactionsPage() {
   const { colors } = useTheme()
   const { isMobile } = useBreakpoint()
   const inputStyle = useInputStyle()
+  const linkStyle = useButtonStyle()
   const { confirm, confirmDialog } = useConfirm()
   const [filter, setFilter] = useState<Filter>('all')
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
@@ -222,14 +224,19 @@ export function TransactionsPage() {
     columnGap: '12px',
   }
 
+  const createButton = <Button variant="primary" onClick={openCreateModal}>+ Nova transação</Button>
+  const spreadsheetActions = (
+    <div style={{ display: 'flex', gap: isMobile ? '10px' : '8px' }}>
+      <a className="ui-btn" href="/modelo-transacoes.xlsx" download style={{ ...linkStyle, flex: isMobile ? 1 : undefined, textDecoration: 'none' }}>
+        Baixar modelo
+      </a>
+      <Button onClick={() => fileInput.current?.click()} style={{ flex: isMobile ? 1 : undefined }}>Importar planilha</Button>
+    </div>
+  )
+
   return (
     <>
-      <Page title="Transações" actions={
-        <>
-          <Button variant="primary" onClick={openCreateModal}>+ Nova transação</Button>
-          <Button onClick={() => fileInput.current?.click()}>Importar planilha</Button>
-        </>
-      }>
+      <Page title="Transações" actions={isMobile ? <>{createButton}{spreadsheetActions}</> : <>{spreadsheetActions}{createButton}</>}>
         <FilterBar>
           <PeriodFilter {...periodProps} />
           <FilterPills label="Filtrar transações" options={tabs} value={filter} onChange={setFilter} />
@@ -270,7 +277,11 @@ export function TransactionsPage() {
         type="file"
         accept=".xlsx,.csv"
         hidden
-        onChange={(event) => setImportFile(event.target.files?.[0] ?? null)}
+        onChange={(event) => {
+          setImportFile(event.target.files?.[0] ?? null)
+          // Otherwise choosing the same file, now corrected, would not fire this again.
+          event.target.value = ''
+        }}
       />
       {importFile && <ImportDialog file={importFile} onClose={() => setImportFile(null)} />}
       {confirmDialog}
