@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
+import { ImportDialog } from '../../components/import/ImportDialog'
 import { useTransactionsInfinite, useCreateTransaction, useUpdateTransaction, useDeleteTransaction } from '../../hooks/useTransactions'
 import { LoadMore } from '../../components/shared/LoadMore'
 import { useCategories } from '../../hooks/useCategories'
@@ -61,6 +62,8 @@ export function TransactionsPage() {
   const deleteTransaction = useDeleteTransaction()
   const queryClient = useQueryClient()
   const timeInput = useRef<HTMLInputElement>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const [importFile, setImportFile] = useState<File | null>(null)
 
 
 
@@ -221,7 +224,12 @@ export function TransactionsPage() {
 
   return (
     <>
-      <Page title="Transações" actions={<Button variant="primary" onClick={openCreateModal}>+ Nova transação</Button>}>
+      <Page title="Transações" actions={
+        <>
+          <Button variant="primary" onClick={openCreateModal}>+ Nova transação</Button>
+          <Button onClick={() => fileInput.current?.click()}>Importar planilha</Button>
+        </>
+      }>
         <FilterBar>
           <PeriodFilter {...periodProps} />
           <FilterPills label="Filtrar transações" options={tabs} value={filter} onChange={setFilter} />
@@ -257,6 +265,14 @@ export function TransactionsPage() {
         )}
       </Page>
 
+      <input
+        ref={fileInput}
+        type="file"
+        accept=".xlsx,.csv"
+        hidden
+        onChange={(event) => setImportFile(event.target.files?.[0] ?? null)}
+      />
+      {importFile && <ImportDialog file={importFile} onClose={() => setImportFile(null)} />}
       {confirmDialog}
       {isCreateModalOpen && (
         <FormDialog

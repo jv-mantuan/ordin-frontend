@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { transactionsApi } from '../api/transactions'
+import type { ImportRow } from '../lib/importRows'
 import { monthRange, TRANSACTION_TIME_ZONE } from '../lib/month'
 import type { TransactionFilters, TransactionRequest } from '../types/transaction'
 
@@ -56,5 +57,17 @@ export const useUpdateTransaction = () =>
   useTransactionMutation(({ id, data }: { id: string; data: TransactionRequest }) =>
     transactionsApi.update(id, data).then((r) => r.data.data),
   )
+
+/** Refreshes even after a failure: without an answer, it may have been saved. */
+export const useImportTransactions = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (rows: ImportRow[]) => transactionsApi.import({ dryRun: false, rows }).then((r) => r.data.data),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: KEY })
+      void queryClient.invalidateQueries({ queryKey: ['categories'] })
+    },
+  })
+}
 
 export const useDeleteTransaction = () => useTransactionMutation((id: string) => transactionsApi.delete(id))
