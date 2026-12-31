@@ -1,4 +1,4 @@
-import { E2E_API_URL, expect, test, uniqueName } from './fixtures'
+import { answerConfirm, E2E_API_URL, expect, test, uniqueName } from './fixtures'
 import type { APIRequestContext, Page } from '@playwright/test'
 
 /**
@@ -45,7 +45,7 @@ test('create, edit, conclude, reopen and cancel a service', async ({ page }, tes
   // Edit
   await page.getByRole('button', { name: `Editar ${name}` }).click()
   await expect(page.getByText('Editar serviço', { exact: true })).toBeVisible()
-  await expect(page.getByLabel('Valor', { exact: true })).toHaveValue('1234,56')
+  await expect(page.getByLabel('Valor', { exact: true })).toHaveValue(/^R\$\s1\.234,56$/)
   await page.getByLabel('Nome').fill(edited)
   await page.getByRole('button', { name: 'Salvar' }).click()
   await expect(page.getByText('Serviço atualizado com sucesso!')).toBeVisible()
@@ -60,14 +60,17 @@ test('create, edit, conclude, reopen and cancel a service', async ({ page }, tes
   await expect(page.getByText(edited, { exact: true })).toBeVisible()
 
   // Reopen: back under Agendados
-  await page.getByRole('button', { name: `Reabrir ${edited}` }).click()
+  // Depending on how many rows the other tests left, it may stop behind the bottom bar.
+  const reopen = page.getByRole('button', { name: `Reabrir ${edited}` })
+  await reopen.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await reopen.click()
   await expect(page.getByText('Serviço reaberto.')).toBeVisible()
   await showFilter(page, 'Agendados')
   await expect(page.getByText(edited, { exact: true })).toBeVisible()
 
-  // Cancel (window.confirm): only under Cancelados
-  page.once('dialog', (dialog) => void dialog.accept())
+  // Cancel: only under Cancelados
   await page.getByRole('button', { name: `Cancelar ${edited}` }).click()
+  await answerConfirm(page, 'Cancelar serviço')
   await expect(page.getByText('Serviço cancelado.')).toBeVisible()
   await expect(page.getByText(edited, { exact: true })).toHaveCount(0)
   await showFilter(page, 'Cancelados')
@@ -79,8 +82,8 @@ test('rejects a received amount above the service amount', async ({ page }, test
   await page.getByRole('button', { name: '+ Novo serviço' }).click()
   await page.getByLabel('Nome').fill(uniqueName(testInfo, 'Inválido'))
   await page.getByLabel('Data').fill('2030-01-15')
-  await page.getByLabel('Valor', { exact: true }).fill('100')
-  await page.getByLabel('Já recebido').fill('150')
+  await page.getByLabel('Valor', { exact: true }).fill('100,00')
+  await page.getByLabel('Já recebido').fill('150,00')
   await page.getByRole('button', { name: 'Salvar' }).click()
   await expect(page.getByText('O valor recebido não pode ser maior que o valor do serviço')).toBeVisible()
   await expect(page.getByText('Novo serviço', { exact: true })).toBeVisible()
@@ -99,8 +102,8 @@ test("concludes today's services and leaves the others", async ({ page, request 
   // The other project's run of this test may have concluded our service already (same user).
   const button = page.getByRole('button', { name: /Concluir serviços de hoje/ })
   if (await button.isEnabled()) {
-    page.once('dialog', (dialog) => void dialog.accept())
     await button.click()
+    await answerConfirm(page, 'Concluir')
     await expect(page.getByText(/serviços? concluídos?|Nenhum serviço de hoje/).first()).toBeVisible()
   }
 
@@ -136,7 +139,10 @@ test('metric cards explain themselves', async ({ page }) => {
   }
   await expect(summary.getByText(/R\$/).first()).toBeVisible()
   await page.getByRole('button', { name: 'Sobre A receber' }).click()
-  await expect(page.getByRole('tooltip')).toContainText('Quanto ainda falta receber')
+  const tip = page.getByRole('tooltip')
+  await expect(tip).toContainText('Quanto ainda falta receber')
+  // Opaque: it opens over other numbers.
+  expect(await tip.evaluate((el) => getComputedStyle(el).backgroundColor)).toMatch(/^rgb\(/)
   await page.keyboard.press('Escape')
   await expect(page.getByRole('tooltip')).toHaveCount(0)
 })
@@ -166,7 +172,7 @@ test.describe('review fixes', () => {
     await page.getByRole('button', { name: '+ Novo serviço' }).click()
     await page.getByLabel('Nome').fill(uniqueName(testInfo, 'Erro'))
     await page.getByLabel('Data').fill('2030-01-15')
-    await page.getByLabel('Valor', { exact: true }).fill('100')
+    await page.getByLabel('Valor', { exact: true }).fill('100,00')
     await page.getByRole('button', { name: 'Salvar' }).click()
     await expect(page.getByText('Mensagem do servidor')).toBeVisible()
   })
@@ -176,7 +182,12 @@ test.describe('review fixes', () => {
     await page.getByRole('button', { name: '+ Novo serviço' }).click()
     await page.getByLabel('Nome').fill(uniqueName(testInfo, 'Enorme'))
     await page.getByLabel('Data').fill('2030-01-15')
-    await page.getByLabel('Valor', { exact: true }).fill('99999999999999')
+    // Typing stops at 15 digits, below the maximum; only a pasted value goes over it.
+    await page.getByLabel('Valor', { exact: true }).evaluate((input) => {
+      const clipboardData = new DataTransfer()
+      clipboardData.setData('text', '99999999999999')
+      input.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+    })
     await page.getByRole('button', { name: 'Salvar' }).click()
     await expect(page.getByText('Valor acima do máximo permitido')).toBeVisible()
   })

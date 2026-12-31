@@ -13,7 +13,7 @@ export function StatusMessage({ title, text, children }: { title: string; text: 
         background: colors.bgCard,
         border: `1px solid ${colors.cardBorder}`,
         boxShadow: colors.cardShadow,
-        borderRadius: radius.xl,
+        borderRadius: radius.lg,
         padding: spacing.xl,
         display: 'flex',
         flexDirection: 'column',

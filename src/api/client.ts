@@ -56,7 +56,8 @@ client.interceptors.response.use(
     if (error.response?.status === 429 && (config?.method ?? 'get').toLowerCase() === 'get') {
       toast.warning(message, { toastId: 'rate-limit' })
     }
-    return Promise.reject({ message, requestId })
+    // `status` is missing when no response arrived: the request may or may not have been applied.
+    return Promise.reject({ message, requestId, status: error.response?.status })
   },
 )
 

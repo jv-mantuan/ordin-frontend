@@ -41,7 +41,7 @@ export const AuthField = forwardRef<HTMLInputElement, AuthFieldProps>(function A
             flex: 1,
             width: '100%',
             minHeight: '46px',
-            padding: isPassword ? '0 44px 0 14px' : '0 14px',
+            padding: isPassword ? '0 48px 0 14px' : '0 14px',
             background: colors.bgSurface,
             border: `1px solid ${borderColor}`,
             borderRadius: radius.md,
@@ -59,18 +59,18 @@ export const AuthField = forwardRef<HTMLInputElement, AuthFieldProps>(function A
             aria-label={reveal ? 'Ocultar senha' : 'Mostrar senha'}
             style={{
               position: 'absolute',
-              right: '4px',
+              right: '1px',
               top: '50%',
               transform: 'translateY(-50%)',
-              width: '36px',
-              height: '36px',
+              width: '44px',
+              height: '44px',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               background: 'transparent',
               border: 'none',
               cursor: 'pointer',
-              color: colors.textMuted,
+              color: colors.textSecondary,
               borderRadius: radius.sm,
             }}
           >
@@ -79,7 +79,7 @@ export const AuthField = forwardRef<HTMLInputElement, AuthFieldProps>(function A
         )}
       </div>
 
-      {error && <span style={{ fontSize: '11px', color: colors.expense }}>{error}</span>}
+      {error && <span style={{ fontSize: '12px', color: colors.expense }}>{error}</span>}
     </label>
   )
 })

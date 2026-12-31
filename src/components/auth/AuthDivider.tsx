@@ -12,7 +12,7 @@ export function AuthDivider() {
       style={{ display: 'flex', alignItems: 'center', gap: '12px', margin: '4px 0' }}
     >
       <span style={line} />
-      <span style={{ fontSize: '12px', color: colors.textMuted }}>ou</span>
+      <span style={{ fontSize: '12px', color: colors.textSecondary }}>ou</span>
       <span style={line} />
     </div>
   )

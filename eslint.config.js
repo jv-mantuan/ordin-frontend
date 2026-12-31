@@ -19,5 +19,9 @@ export default defineConfig([
       ecmaVersion: 2020,
       globals: globals.browser,
     },
+    rules: {
+      // Browser popups ignore the app's look: use useConfirm(), FormDialog or a toast.
+      'no-alert': 'error',
+    },
   },
 ])

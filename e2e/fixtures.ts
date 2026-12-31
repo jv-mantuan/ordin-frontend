@@ -1,4 +1,4 @@
-import { test as base, expect, type APIRequestContext, type TestInfo } from '@playwright/test'
+import { test as base, expect, type APIRequestContext, type Page, type TestInfo } from '@playwright/test'
 
 /** The e2e API started by playwright.config.ts (auth bypass: any bearer token = master user). */
 export const E2E_API_URL = 'http://localhost:3100'
@@ -45,6 +45,13 @@ export { expect }
 export function uniqueName(testInfo: TestInfo, prefix: string): string {
   const suffix = `${Date.now().toString(36)}${testInfo.workerIndex}${testInfo.retry}`
   return `${prefix} ${testInfo.project.name} ${suffix}`
+}
+
+/** Answers the app's confirmation dialog by pressing one of its buttons. */
+export async function answerConfirm(page: Page, button: string) {
+  const dialog = page.getByRole('alertdialog')
+  await dialog.getByRole('button', { name: button, exact: true }).click()
+  await expect(dialog).toHaveCount(0)
 }
 
 /** Creates a category straight through the API (setup for specs that are not about categories). */

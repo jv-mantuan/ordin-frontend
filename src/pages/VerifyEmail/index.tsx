@@ -78,7 +78,7 @@ export function VerifyEmailPage() {
             {cooldown.active ? `reenvie em ${cooldown.left}s` : 'reenviar código'}
           </TextAction>
         </span>
-        <span style={{ fontSize: '12px', color: colors.textMuted, textAlign: 'center' }}>
+        <span style={{ fontSize: '12px', color: colors.textSecondary, textAlign: 'center' }}>
           Se este e-mail já tiver conta, entre com sua senha ou use “Esqueci minha senha”.
         </span>
       </div>

@@ -57,7 +57,7 @@ Two tsconfig files via project references:
 
 ## E2E (Playwright)
 
-- **Specs** em `e2e/*.spec.ts`; fixtures em `e2e/fixtures.ts`. Projetos `mobile` (375×812, touch) e `desktop` (1440×900): todo spec roda nos dois.
+- **Specs** em `e2e/*.spec.ts`; fixtures em `e2e/fixtures.ts`. Projetos `mobile` (375×812, touch) e `desktop` (1440×900): todo spec roda nos dois. Exceção: `responsive.spec.ts` roda no projeto `responsive`, com tamanhos próprios e API simulada.
 - **Servidores próprios** (`playwright.config.ts`), sem tocar nos de dev (3000/5173) nem no Neon:
   - API na **3100** via `e2e/start-api.mjs`: banco Postgres **local** `ordin_e2e` (host/credenciais de `ordin-backend-node/env/test.env`), cria o banco, roda `prisma migrate deploy` + `test/sql/neon-auth.sql` e **trunca as tabelas a cada run**. `NODE_ENV=test`, `AUTH_USE_NEON=false` (todo request = master user). Recusa rodar se o host não for local. Compila em `ordin-backend-node/node_modules/.cache/ordin-e2e-ui` — nunca no `dist/` do backend.
   - Vite na **5391** com `VITE_AUTH_BYPASS=true` (sempre novo; 5174 é o fallback do Vite quando a 5173 está ocupada).
@@ -115,7 +115,7 @@ src/
 ### API contract
 
 Todos os endpoints retornam `{ data: T, requestId: string }`.
-O interceptor de resposta em `client.ts` extrai `{ message, requestId }` nos erros.
+O interceptor de resposta em `client.ts` extrai `{ message, requestId, status }` nos erros.
 
 ### Estilização
 
@@ -164,7 +164,7 @@ O interceptor de resposta em `client.ts` extrai `{ message, requestId }` nos err
 
 - **Colors:** Nunca usar paleta default do Tailwind. Usar tokens de `src/theme.ts`.
 - **Shadows:** Never use flat `shadow-md`. Use layered, color-tinted shadows with low opacity.
-- **Typography:** Never use the same font for headings and body. Pair a display/serif with a clean sans. Apply tight tracking (`-0.03em`) on large headings, generous line-height (`1.7`) on body.
+- **Typography:** IBM Plex Sans everywhere, titles included (the owner rejected serif headings). Build hierarchy with size and weight. Apply tight tracking (`-0.03em`) on large headings, generous line-height (`1.7`) on body.
 - **Animations:** Only animate `transform` and `opacity`. Never `transition-all`.
 - **Interactive states:** Every clickable element needs hover, focus-visible, and active states. No exceptions.
 - **Spacing:** Usar tokens de `src/theme.ts` — não inventar valores.
@@ -178,40 +178,16 @@ O interceptor de resposta em `client.ts` extrai `{ message, requestId }` nos err
 
 ## Mobile-First
 
-**Este aplicativo é mobile-first.** Todo design, layout e componente novo deve ser concebido primeiro para telas pequenas (≥ 375 px) e escalado progressivamente para tablet e desktop. Violar esse princípio é inaceitável.
+**Este aplicativo é mobile-first.** Comece pela tela pequena (≥ 360 px) e depois adapte para tablet e desktop.
 
-### Breakpoints oficiais
+**Leia [`docs/design-system.md`](docs/design-system.md) antes de criar ou alterar uma tela.** Lá estão as regras de layout, os breakpoints, os componentes comuns, as cores e a tipografia. O essencial:
 
-| Token | Largura | Descrição |
-|-------|---------|-----------|
-| `isMobile` | `< 768 px` | Smartphones — layout de prioridade máxima |
-| `isTablet` | `768–1023 px` | Tablets — layout intermediário |
-| _(desktop)_ | `≥ 1024 px` | Desktops — layout completo |
-
-### Como aplicar breakpoints
-
-- **Sempre use o hook `useBreakpoint()`** de `src/hooks/useBreakpoint.ts` para obter `isMobile` e `isTablet`.
-- Nunca usar `window.innerWidth` diretamente ou condicionais manuais de `matchMedia` — use o hook.
-- Estilos inline: calcule valores com base nas flags do hook:
-  ```tsx
-  const { isMobile } = useBreakpoint()
-  padding: isMobile ? '16px' : '30px'
-  ```
-
-### Regras de layout mobile
-
-- **Sidebars laterais** (`Sidebar`, `CategoryPanel`) **não aparecem em mobile** — a navegação migra para a `BottomNav` fixa no rodapé.
-- **Grids multi-coluna** colapsam para 1 coluna em mobile.
-- **Tabelas** (`TransactionTable`) viram listas de cards em mobile — não usar scroll horizontal em telas pequenas.
-- **Painéis laterais** (ex.: `CategoryPanel`) viram bottom sheets (`position: fixed`, deslizam de baixo) em mobile.
-- **Padding de páginas**: `16px` em mobile, `24px` em tablet, `30px` em desktop.
-- **Tipografia de valores**: `font-size` de cards stat reduz de `36px` para `28px` em mobile.
-- Todo elemento clicável deve ter `min-height: 44px` (alvo de toque mínimo recomendado pela Apple HIG/WCAG).
-
-### Componentes de navegação mobile
-
-- `BottomNav` (`src/components/shared/BottomNav.tsx`): barra fixa no rodapé, height `60px`, `z-index: 50`. Visível apenas em mobile.
-- Quando `BottomNav` estiver visível, o `<main>` deve ter `paddingBottom: '76px'` para não sobrepor conteúdo.
+- Tela com login usa `Page`; formulário usa `FormDialog`; botões usam `Button` e `IconButton`.
+- Nunca use `confirm()`, `alert()` ou `prompt()` do navegador: use `useConfirm()` e os modais próprios.
+- Nada rola para o lado. Listas viram cartões conforme a largura **do conteúdo** (`useElementWidth`), porque o menu lateral muda de tamanho.
+- Alvos de 44 px quando `isTouch` (`useBreakpoint`), inclusive em tablets deitados com mais de 1024 px.
+- `100dvh`, nunca `100vh`.
+- `textMuted` só para decoração: não tem contraste para texto.
 
 ### Checklist ao criar/editar qualquer componente
 
@@ -219,7 +195,7 @@ O interceptor de resposta em `client.ts` extrai `{ message, requestId }` nos err
 2. Adapte para tablet (768 px).
 3. Expanda para desktop (1024 px+).
 4. Teste alvos de toque (botões ≥ 44 px de altura).
-5. Teste scroll vertical — nunca depender de scroll horizontal em mobile.
+5. Rode `pnpm test:e2e --project=responsive`: confere todas as telas em celular, tablet e laptop 1366×768.
 
 ---
 

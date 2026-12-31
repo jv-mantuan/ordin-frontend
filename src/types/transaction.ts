@@ -31,6 +31,8 @@ export interface TransactionsSummary {
   expenseByCategory: { categoryId: string; categoryName: string; total: number }[]
   /** Local days "YYYY-MM-DD", oldest first. */
   expenseByDay: { day: string; total: number }[]
+  /** Missing while the API in use is older than this screen. */
+  incomeByDay?: { day: string; total: number }[]
 }
 
 export interface TransactionRequest {

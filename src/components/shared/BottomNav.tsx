@@ -23,8 +23,8 @@ export function BottomNav() {
         bottom: 0,
         left: 0,
         right: 0,
-        // 64px base height is more comfortable on large-screen phones
-        height: '64px',
+        // The phone's own gesture bar is added to the 64px, not taken from them.
+        height: 'calc(64px + env(safe-area-inset-bottom))',
         background: colors.bgSurface,
         borderTop: `1px solid ${colors.border}`,
         display: 'flex',
@@ -48,7 +48,8 @@ export function BottomNav() {
             alignItems: 'center',
             justifyContent: 'center',
             gap: '5px',
-            color: isActive ? colors.accentGreenBright : colors.textMuted,
+            color: isActive ? colors.accentGreenBright : colors.textSecondary,
+            minWidth: 0,
             textDecoration: 'none',
             fontSize: '11px',
             fontWeight: isActive ? 600 : 400,

@@ -2,6 +2,8 @@ import type { ReactNode } from 'react'
 import { radius } from '../../theme'
 import { useTheme } from '../../context/ThemeContext'
 import { useBreakpoint } from '../../hooks/useBreakpoint'
+import { IconButton } from '../shared/IconButton'
+import { MoonIcon, SunIcon } from '../shared/TopBar'
 
 interface AuthLayoutProps {
   title: string
@@ -17,39 +19,25 @@ export function AuthLayout({ title, subtitle, children, footer }: AuthLayoutProp
   return (
     <div
       style={{
-        minHeight: '100vh',
+        position: 'relative',
+        // Fills the window, and grows when the form is taller than it (short laptops, sideways phones).
+        minHeight: '100dvh',
         width: '100%',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: isMobile ? '20px 16px' : '24px',
+        padding: isMobile ? '64px 16px 24px' : '24px',
         background: colors.appBackground,
         // Atmospheric green glow behind the card (not a flat fill)
         backgroundImage: `radial-gradient(circle at 50% 0%, ${colors.accentGreenMuted}2e, transparent 55%)`,
       }}
     >
       {/* Theme toggle, top-right */}
-      <button
-        onClick={toggleTheme}
-        title={isDark ? 'Ativar tema claro' : 'Ativar tema escuro'}
-        style={{
-          position: 'fixed',
-          top: '16px',
-          right: '16px',
-          width: '38px',
-          height: '38px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          background: colors.bgCard,
-          border: `1px solid ${colors.border}`,
-          borderRadius: radius.md,
-          color: colors.textSecondary,
-          cursor: 'pointer',
-        }}
-      >
-        {isDark ? '☀' : '☾'}
-      </button>
+      <div style={{ position: 'absolute', top: '12px', right: '12px' }}>
+        <IconButton label={isDark ? 'Ativar tema claro' : 'Ativar tema escuro'} bordered onClick={toggleTheme}>
+          {isDark ? <SunIcon /> : <MoonIcon />}
+        </IconButton>
+      </div>
 
       <div
         className="animate-fade"

@@ -9,6 +9,8 @@ export default defineConfig(({ command, mode }) => {
     throw new Error('VITE_AUTH_BYPASS=true is not allowed in a build (dev-only e2e auth bypass).')
   }
   return {
+    // The e2e server may run beside `pnpm dev`: its own cache keeps them apart.
+    cacheDir: process.env.VITE_AUTH_BYPASS === 'true' ? 'node_modules/.vite-e2e' : undefined,
     plugins: [react()],
   }
 })

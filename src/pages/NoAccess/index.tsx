@@ -1,19 +1,15 @@
 import { Link } from 'react-router-dom'
 import { StatusMessage } from '../../components/shared/StatusMessage'
 import { Spinner } from '../../components/shared/Spinner'
-import { TopBar } from '../../components/shared/TopBar'
+import { Page } from '../../components/shared/Page'
 import { useAccess } from '../../hooks/useAccess'
-import { useBreakpoint } from '../../hooks/useBreakpoint'
 
 /** Shown in place of a screen the user has no permission for. The menu, profile and "Sair" stay available. */
 export function NoAccessPage() {
-  const { isMobile, isTablet } = useBreakpoint()
   const { home, isFetching, refetch } = useAccess()
-  const pagePadding = isMobile ? '16px' : isTablet ? '24px' : '30px'
 
   return (
-    <main style={{ flex: 1, minWidth: 0, overflowY: 'auto', padding: pagePadding, paddingBottom: isMobile ? '80px' : pagePadding }}>
-      <TopBar title="Sem acesso" />
+    <Page title="Sem acesso">
       {home ? (
         <StatusMessage
           title="Você não tem acesso a esta tela"
@@ -31,6 +27,6 @@ export function NoAccessPage() {
           </button>
         </StatusMessage>
       )}
-    </main>
+    </Page>
   )
 }

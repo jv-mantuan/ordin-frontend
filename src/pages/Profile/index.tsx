@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { toast } from 'react-toastify'
-import { TopBar } from '../../components/shared/TopBar'
+import { Page } from '../../components/shared/Page'
 import { AuthField } from '../../components/auth/AuthField'
 import { AuthButton } from '../../components/auth/AuthButton'
 import { useAuth } from '../../context/AuthContext'
@@ -14,7 +14,7 @@ import { radius, spacing } from '../../theme'
 
 export function ProfilePage() {
   const { colors } = useTheme()
-  const { isMobile, isTablet } = useBreakpoint()
+  const { isMobile } = useBreakpoint()
   const { user, updateName } = useAuth()
 
   const {
@@ -47,26 +47,14 @@ export function ProfilePage() {
   const typedName = useWatch({ control, name: 'name' })
   const preview = user ? { ...user, name: typedName ?? '' } : null
 
-  const pagePadding = isMobile ? '16px' : isTablet ? '24px' : '30px'
-
   return (
-    <div style={{ flex: 1, minHeight: 0, minWidth: 0 }}>
-      <main style={{ height: '100%', overflowY: 'auto', overflowX: 'hidden', minWidth: 0 }}>
-        <div style={{
-          padding: pagePadding,
-          paddingBottom: isMobile ? '80px' : pagePadding,
-          display: 'flex',
-          flexDirection: 'column',
-          minWidth: 0,
-        }}>
-          <TopBar title="Perfil" />
-
+    <Page title="Perfil">
           <section style={{
             width: '100%',
             maxWidth: isMobile ? '100%' : '480px',
             background: colors.bgCard,
             border: `1px solid ${colors.cardBorder}`, boxShadow: colors.cardShadow,
-            borderRadius: radius.xl,
+            borderRadius: radius.lg,
             padding: isMobile ? spacing.lg : spacing.xl,
             display: 'flex',
             flexDirection: 'column',
@@ -128,7 +116,7 @@ export function ProfilePage() {
                 }}>
                   {user?.email}
                 </span>
-                <span style={{ fontSize: '12px', color: colors.textMuted }}>O e-mail não pode ser alterado.</span>
+                <span style={{ fontSize: '12px', color: colors.textSecondary }}>O e-mail não pode ser alterado.</span>
               </div>
 
               <AuthButton type="submit" loading={isSubmitting} disabled={!isDirty}>
@@ -136,8 +124,6 @@ export function ProfilePage() {
               </AuthButton>
             </form>
           </section>
-        </div>
-      </main>
-    </div>
+    </Page>
   )
 }

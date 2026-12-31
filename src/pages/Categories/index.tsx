@@ -1,6 +1,9 @@
 import { useMemo, useState } from "react";
 import { toast } from "react-toastify";
-import { TopBar } from "../../components/shared/TopBar";
+import { Button } from "../../components/shared/Button";
+import { FormDialog } from "../../components/shared/FormDialog";
+import { FormField } from "../../components/shared/FormField";
+import { Page } from "../../components/shared/Page";
 import { CategoryTable } from "../../components/shared/CategoryTable";
 import {
   useCategories,
@@ -8,15 +11,22 @@ import {
   useUpdateCategory,
   useDeleteCategory,
 } from "../../hooks/useCategories";
-import { useBreakpoint } from "../../hooks/useBreakpoint";
+import { useConfirm } from "../../hooks/useConfirm";
+import { useInputStyle } from "../../hooks/useInputStyle";
+import { useSingleRun } from "../../hooks/useSingleRun";
 import { categorySchema } from "../../schemas/category.schema";
 import { radius } from "../../theme";
 import { useTheme } from "../../context/ThemeContext";
 
+// The API client rejects with a plain { message, requestId }, not an Error.
+const errorMessage = (error: unknown, fallback: string) =>
+  typeof error === "object" && error !== null && "message" in error && error.message ? String(error.message) : fallback;
+
 export function CategoriesPage() {
   const { colors } = useTheme();
-  const { isMobile } = useBreakpoint();
-  const { data: categories = [], isLoading: catLoading } = useCategories();
+  const inputStyle = useInputStyle();
+  const { confirm, confirmDialog } = useConfirm();
+  const { data: categories = [], isLoading: catLoading, isError, isSuccess } = useCategories();
   const createCategory = useCreateCategory();
   const updateCategory = useUpdateCategory();
   const deleteCatgory = useDeleteCategory();
@@ -54,7 +64,7 @@ export function CategoriesPage() {
     setFormError(null);
   };
 
-  const handleSaveCategory = async () => {
+  const handleSaveCategory = useSingleRun(async () => {
     const parsed = categorySchema.safeParse({ name: name.trim() });
     if (!parsed.success) {
       setFormError(parsed.error.issues[0]?.message ?? "Nome inválido");
@@ -71,153 +81,84 @@ export function CategoriesPage() {
       }
       closeCreateModal();
     } catch (error) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : "Não foi possível salvar a categoria";
-      setFormError(message);
+      setFormError(errorMessage(error, "Não foi possível salvar a categoria"));
     }
-  };
+  });
 
   const handleDeleteCategory = async (categoryId: string) => {
     // The API deletes the category's transactions along with it, so say so before doing it.
     const categoryName = categories.find((c) => c.id === categoryId)?.name ?? "";
-    if (!confirm(`Excluir a categoria "${categoryName}" e todas as transações dela? Não é possível desfazer.`)) return;
+    const yes = await confirm({
+      title: "Excluir categoria?",
+      text: `"${categoryName}" e todas as transações dela serão excluídas. Não é possível desfazer.`,
+      confirmLabel: "Excluir",
+      danger: true,
+    });
+    if (!yes) return;
     try {
       await deleteCatgory.mutateAsync(categoryId);
     } catch (error) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : "Não foi possível remover a categoria";
-      toast.error(message);
+      toast.error(errorMessage(error, "Não foi possível remover a categoria"));
     }
   };
 
   return (
-    <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
-      <main
-        className="animate-fade"
-        style={{
-          flex: 1,
-          padding: isMobile ? "16px" : "24px",
-          paddingBottom: isMobile ? "76px" : "24px",
-          overflowY: "auto",
-          minWidth: 0,
-        }}
-      >
-        <TopBar title="Categorias">
-          <button
-            onClick={openCreateModal}
-            disabled={createCategory.isPending}
-            style={{
-              background: colors.primaryButtonBg,
-              border: `1px solid ${colors.primaryButtonBorder}`,
-              borderRadius: radius.md,
-              color: colors.primaryButtonText,
-              fontSize: "13px",
-              fontWeight: 600,
-              padding: "0 16px",
-              minHeight: "44px",
-              cursor: createCategory.isPending ? "default" : "pointer",
-              opacity: createCategory.isPending ? 0.7 : 1,
-            }}
-          >
-            {createCategory.isPending ? "Criando..." : "+ Nova categoria"}
-          </button>
-        </TopBar>
-
+    <>
+      <Page title="Categorias" actions={<Button variant="primary" onClick={openCreateModal}>+ Nova categoria</Button>}>
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "repeat(2, minmax(0, 1fr))",
+            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))",
             gap: "14px",
             marginBottom: "16px",
           }}
         >
           <SummaryCard
             label="Categorias cadastradas"
-            value={String(totalCategories)}
+            value={isSuccess ? String(totalCategories) : "—"}
             colors={colors}
           />
           <SummaryCard
             label="Última categoria"
-            value={latestCategory}
+            value={isSuccess ? latestCategory : "—"}
             colors={colors}
           />
         </div>
 
-        <div
-          style={{
-            background: colors.bgCard,
-            border: `1px solid ${colors.cardBorder}`, boxShadow: colors.cardShadow,
-            borderRadius: radius.lg,
-            overflow: "hidden",
-          }}
-        >
-          <CategoryTable
-            categories={categories}
-            isLoading={catLoading}
-            onEdit={handleEdit}
-            onDelete={(id) => handleDeleteCategory(id)}
-          />
-        </div>
-      </main>
-
-      {isCreateModalOpen && (
-        <div
-          onPointerDown={(e) => { if (e.target === e.currentTarget) closeCreateModal() }}
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: colors.scrim,
-            display: "flex",
-            alignItems: isMobile ? "flex-end" : "center",
-            justifyContent: "center",
-            padding: isMobile ? "0" : "24px",
-            // Above BottomNav (z-index 50), which would otherwise cover the sheet's buttons on mobile.
-            zIndex: 100,
-          }}
-        >
+        {isError && !isSuccess ? (
+          <div role="alert" style={{ color: colors.expense, fontSize: "14px", padding: "24px 0" }}>
+            Não foi possível carregar as categorias. Verifique sua conexão e recarregue a página.
+          </div>
+        ) : (
           <div
-            onClick={(event) => event.stopPropagation()}
-            role="dialog"
-            aria-modal="true"
             style={{
-              width: "100%",
-              maxWidth: isMobile ? "100%" : "420px",
-              background: colors.dialogBg,
-              backdropFilter: colors.glassBlur,
-              WebkitBackdropFilter: colors.glassBlur,
-              border: `1px solid ${colors.border}`,
-              borderRadius: isMobile ? `24px 24px 0 0` : radius.xl,
-              padding: isMobile ? "24px 20px max(env(safe-area-inset-bottom), 24px)" : "22px",
-              boxShadow: "0 24px 80px rgba(0, 0, 0, 0.32)",
-              animation: isMobile ? "slideUp 0.25s ease-out forwards" : "fadeContent 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) forwards",
+              background: colors.bgCard,
+              border: `1px solid ${colors.cardBorder}`, boxShadow: colors.cardShadow,
+              borderRadius: radius.lg,
+              overflow: "hidden",
             }}
           >
-            <div
-              style={{
-                fontSize: "18px",
-                fontWeight: 600,
-                color: colors.textPrimary,
-                marginBottom: "18px",
-              }}
-            >
-              {editingId ? "Editar categoria" : "Nova categoria"}
-            </div>
+            <CategoryTable
+              categories={categories}
+              isLoading={catLoading}
+              onEdit={handleEdit}
+              onDelete={(id) => handleDeleteCategory(id)}
+            />
+          </div>
+        )}
+      </Page>
 
-            <label
-              style={{
-                display: "block",
-                fontSize: "12px",
-                fontWeight: 500,
-                color: colors.textSecondary,
-                marginBottom: "8px",
-              }}
-            >
-              Nome
-            </label>
+      {confirmDialog}
+      {isCreateModalOpen && (
+        <FormDialog
+          title={editingId ? "Editar categoria" : "Nova categoria"}
+          maxWidth={420}
+          error={formError}
+          isSaving={createCategory.isPending || updateCategory.isPending}
+          onClose={closeCreateModal}
+          onSave={() => void handleSaveCategory()}
+        >
+          <FormField label="Nome">
             <input
               autoFocus
               value={name}
@@ -230,85 +171,14 @@ export function CategoriesPage() {
                   event.preventDefault();
                   void handleSaveCategory();
                 }
-                if (event.key === "Escape") {
-                  closeCreateModal();
-                }
               }}
               placeholder="Ex.: Alimentação"
-              style={{
-                width: "100%",
-                boxSizing: "border-box",
-                background: colors.bgSurface,
-                border: `1px solid ${colors.border}`,
-                borderRadius: radius.md,
-                color: colors.textPrimary,
-                fontSize: "14px",
-                padding: "12px 14px",
-                outline: "none",
-              }}
+              style={inputStyle}
             />
-
-            <div
-              style={{
-                minHeight: "20px",
-                marginTop: "10px",
-                fontSize: "12px",
-                color: colors.expense,
-              }}
-            >
-              {formError ?? ""}
-            </div>
-
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "flex-end",
-                gap: "10px",
-                marginTop: "12px",
-              }}
-            >
-              <button
-                onClick={closeCreateModal}
-                disabled={createCategory.isPending || updateCategory.isPending}
-                style={{
-                  background: colors.bgSurface,
-                  border: `1px solid ${colors.border}`,
-                  borderRadius: radius.md,
-                  color: colors.textSecondary,
-                  fontSize: "13px",
-                  fontWeight: 500,
-                  padding: "8px 14px",
-                  minHeight: "44px",
-                  flex: isMobile ? 1 : undefined,
-                  cursor: (createCategory.isPending || updateCategory.isPending) ? "default" : "pointer",
-                }}
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={() => void handleSaveCategory()}
-                disabled={createCategory.isPending || updateCategory.isPending}
-                style={{
-                  background: colors.primaryButtonBg,
-                  border: `1px solid ${colors.primaryButtonBorder}`,
-                  borderRadius: radius.md,
-                  color: colors.primaryButtonText,
-                  fontSize: "13px",
-                  fontWeight: 600,
-                  padding: "8px 14px",
-                  minHeight: "44px",
-                  flex: isMobile ? 1.5 : undefined,
-                  cursor: (createCategory.isPending || updateCategory.isPending) ? "default" : "pointer",
-                  opacity: (createCategory.isPending || updateCategory.isPending) ? 0.75 : 1,
-                }}
-              >
-                {(createCategory.isPending || updateCategory.isPending) ? "Salvando..." : "Salvar"}
-              </button>
-            </div>
-          </div>
-        </div>
+          </FormField>
+        </FormDialog>
       )}
-    </div>
+    </>
   );
 }
 
@@ -327,14 +197,14 @@ function SummaryCard({
         background: colors.bgCard,
         border: `1px solid ${colors.cardBorder}`, boxShadow: colors.cardShadow,
         borderRadius: radius.lg,
-        padding: "20px 22px",
+        padding: "20px",
         overflow: "hidden",
         minWidth: 0,
       }}
     >
       <div
         style={{
-          fontSize: "15px",
+          fontSize: "16px",
           fontWeight: 600,
           color: colors.textSecondary,
           marginBottom: "12px",

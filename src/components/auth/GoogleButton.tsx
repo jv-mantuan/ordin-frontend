@@ -54,7 +54,7 @@ export function GoogleButton({ label, onClick, disabled }: GoogleButtonProps) {
         color: '#1f1f1f',
         fontSize: '14px',
         fontWeight: 500,
-        cursor: isDisabled ? 'not-allowed' : 'pointer',
+        cursor: isDisabled ? 'default' : 'pointer',
         opacity: isDisabled ? 0.7 : 1,
         transform: pressed ? 'scale(0.99)' : 'none',
         boxShadow: focusVisible ? `0 0 0 3px ${colors.accentGreenBright}66` : 'none',

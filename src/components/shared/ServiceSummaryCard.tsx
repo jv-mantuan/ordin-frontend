@@ -1,31 +1,28 @@
+import type { ReactNode } from 'react'
 import { radius } from '../../theme'
 import { useTheme } from '../../context/ThemeContext'
 import { useBreakpoint } from '../../hooks/useBreakpoint'
 import { formatBRL } from '../../lib/money'
 import { SERVICE_METRIC_INFO, type ServiceMetrics } from '../../lib/serviceMetrics'
 import { InfoTip } from './InfoTip'
+import { SplitBar } from './SplitBar'
 
 interface ServiceSummaryCardProps {
   /** null while loading or after an error: every value shows "—" and the bars stay empty. */
   metrics: ServiceMetrics | null
 }
 
-const pct = (part: number, whole: number) => (whole > 0 ? Math.min(100, Math.max(0, (part / whole) * 100)) : 0)
-
 /**
- * The five service metrics as one composition: the total on top, then two bars that show where it
- * stands (received vs. still to receive) and where it goes (expenses vs. what is left).
+ * The five service metrics as a statement: the total on top, then where it stands (received or still to
+ * receive) and where it goes (expenses or net). Names on the left, amounts lined up on the right.
  */
 export function ServiceSummaryCard({ metrics }: ServiceSummaryCardProps) {
-  const { colors, isDark } = useTheme()
+  const { colors } = useTheme()
   const { isMobile } = useBreakpoint()
-  const money = (v: number | undefined) => (metrics && v !== undefined ? formatBRL(v) : '—')
+  const money = (v: number | undefined) => (v === undefined ? '—' : formatBRL(v))
 
   const total = metrics?.total ?? 0
-  const received = metrics ? Math.max(metrics.total - metrics.receivable, 0) : 0
-
-  // Pale fill for "still pending" segments: the solid tone marks what is already real.
-  const pending = isDark ? 'rgba(90,171,114,0.28)' : 'rgba(46,125,72,0.22)'
+  const received = metrics ? Math.max(metrics.total - metrics.receivable, 0) : undefined
 
   return (
     <section
@@ -35,161 +32,75 @@ export function ServiceSummaryCard({ metrics }: ServiceSummaryCardProps) {
         background: colors.bgCard,
         border: `1px solid ${colors.cardBorder}`, boxShadow: colors.cardShadow,
         borderRadius: radius.lg,
-        padding: isMobile ? '18px 16px' : '22px 26px',
+        padding: isMobile ? '16px' : '20px',
         marginBottom: '24px',
       }}
     >
-      <div
-        style={{
-          display: 'flex',
-          flexDirection: isMobile ? 'column' : 'row',
-          justifyContent: 'space-between',
-          alignItems: isMobile ? 'stretch' : 'flex-end',
-          gap: isMobile ? '14px' : '24px',
-          marginBottom: '22px',
-        }}
-      >
-        <Figure metric="total" value={money(metrics?.total)} size={isMobile ? 30 : 36} />
-        <Figure
-          metric="netForecast"
-          value={money(metrics?.netForecast)}
-          size={isMobile ? 22 : 24}
-          align={isMobile ? 'left' : 'right'}
-        />
+      <Label metric="total" />
+      <div style={{
+        fontSize: isMobile ? '30px' : '36px', fontWeight: 700, color: colors.textPrimary,
+        letterSpacing: '-0.03em', lineHeight: 1.1, marginTop: '4px', fontVariantNumeric: 'tabular-nums',
+      }}>
+        {money(metrics?.total)}
+      </div>
+      {/* Not part of the bars below: it counts concluded services, paid or not. */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0 8px', marginTop: '6px' }}>
+        <Label metric="consolidated" />
+        <Amount>{money(metrics?.consolidated)}</Amount>
       </div>
 
-      <Bar
-        title="Recebimento"
-        segments={[
-          { value: pct(received, total), color: colors.income },
-          { value: pct(metrics?.receivable ?? 0, total), color: pending },
-        ]}
-      />
-      <Legend
-        items={[
-          { swatch: colors.income, label: 'Recebido', value: money(metrics ? received : undefined) },
-          { swatch: pending, metric: 'receivable', value: money(metrics?.receivable), strong: true },
-          { metric: 'consolidated', value: money(metrics?.consolidated) },
-        ]}
-      />
-
-      <div style={{ height: '18px' }} />
-
-      <Bar
-        title="Para onde vai"
-        segments={[
-          { value: pct(metrics?.expenses ?? 0, total), color: colors.expense },
-          { value: pct(Math.max(metrics?.netForecast ?? 0, 0), total), color: pending },
-        ]}
-      />
-      <Legend
-        items={[
-          { swatch: colors.expense, metric: 'expenses', value: money(metrics?.expenses) },
-          { swatch: pending, label: 'Sobra', value: money(metrics ? Math.max(metrics.netForecast, 0) : undefined) },
-        ]}
-      />
+      <div style={{
+        display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 290px), 1fr))',
+        gap: isMobile ? '16px' : '20px 40px', marginTop: '16px', paddingTop: '16px', borderTop: `1px solid ${colors.border}`,
+      }}>
+        <div>
+          <GroupTitle>Recebimento</GroupTitle>
+          <SplitBar whole={total} parts={[{ value: received ?? 0, color: colors.income }, { value: metrics?.receivable ?? 0, color: colors.pendingFill }]} />
+          <Row swatch={colors.income} text="Recebido" value={money(received)} />
+          <Row swatch={colors.pendingFill} metric="receivable" value={money(metrics?.receivable)} />
+        </div>
+        <div>
+          <GroupTitle>Para onde vai</GroupTitle>
+          <SplitBar whole={total} parts={[{ value: metrics?.expenses ?? 0, color: colors.expense }, { value: metrics?.netForecast ?? 0, color: colors.pendingFill }]} />
+          <Row swatch={colors.expense} metric="expenses" value={money(metrics?.expenses)} />
+          <Row swatch={colors.pendingFill} metric="netForecast" value={money(metrics?.netForecast)} strong />
+        </div>
+      </div>
     </section>
   )
 }
 
+function GroupTitle({ children }: { children: ReactNode }) {
+  const { colors } = useTheme()
+  return <h2 style={{ fontSize: '14px', fontWeight: 600, color: colors.textPrimary, marginBottom: '8px' }}>{children}</h2>
+}
+
 function Label({ metric, text }: { metric?: keyof ServiceMetrics; text?: string }) {
   const { colors } = useTheme()
-  const label = metric ? SERVICE_METRIC_INFO[metric].label : text
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: colors.textSecondary }}>
-      {label}
+      {metric ? SERVICE_METRIC_INFO[metric].label : text}
       {metric && <InfoTip label={SERVICE_METRIC_INFO[metric].label} text={SERVICE_METRIC_INFO[metric].info} />}
     </span>
   )
 }
 
-function Figure({
-  metric,
-  value,
-  size,
-  align = 'left',
-}: {
-  metric: keyof ServiceMetrics
-  value: string
-  size: number
-  align?: 'left' | 'right'
-}) {
+function Amount({ children, strong }: { children: string; strong?: boolean }) {
   const { colors } = useTheme()
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: align === 'right' ? 'flex-end' : 'flex-start', gap: '4px', minWidth: 0 }}>
-      <Label metric={metric} />
-      <span
-        style={{
-          fontSize: `${size}px`,
-          fontWeight: 600,
-          color: colors.textPrimary,
-          letterSpacing: '-0.025em',
-          lineHeight: 1.1,
-          fontVariantNumeric: 'tabular-nums',
-        }}
-      >
-        {value}
-      </span>
-    </div>
+    <span style={{ fontSize: strong ? '16px' : '14px', fontWeight: strong ? 700 : 600, color: colors.textPrimary, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+      {children}
+    </span>
   )
 }
 
-function Bar({ title, segments }: { title: string; segments: { value: number; color: string }[] }) {
-  const { colors } = useTheme()
+function Row({ swatch, value, strong, ...label }: { swatch: string; value: string; strong?: boolean; metric?: keyof ServiceMetrics; text?: string }) {
   return (
-    <div>
-      <div style={{ fontSize: '12px', fontWeight: 500, color: colors.textSecondary, marginBottom: '8px' }}>{title}</div>
-      <div
-        aria-hidden="true"
-        style={{
-          display: 'flex',
-          height: '10px',
-          borderRadius: radius.full,
-          background: colors.bgCardElevated,
-          overflow: 'hidden',
-          gap: '2px',
-        }}
-      >
-        {segments
-          .filter((s) => s.value > 0)
-          .map((s, i) => (
-            <div key={i} style={{ width: `${s.value}%`, background: s.color }} />
-          ))}
-      </div>
-    </div>
-  )
-}
-
-interface LegendItem {
-  swatch?: string
-  metric?: keyof ServiceMetrics
-  label?: string
-  value: string
-  strong?: boolean
-}
-
-function Legend({ items }: { items: LegendItem[] }) {
-  const { colors } = useTheme()
-  return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 22px', marginTop: '10px' }}>
-      {items.map((item) => (
-        <div key={item.metric ?? item.label} style={{ display: 'flex', alignItems: 'center', gap: '8px', minHeight: '24px' }}>
-          {item.swatch && (
-            <span aria-hidden="true" style={{ width: '8px', height: '8px', borderRadius: '2px', background: item.swatch, flexShrink: 0 }} />
-          )}
-          <Label metric={item.metric} text={item.label} />
-          <span
-            style={{
-              fontSize: '14px',
-              fontWeight: item.strong ? 600 : 500,
-              color: item.strong ? colors.accentGreenBright : colors.textPrimary,
-              fontVariantNumeric: 'tabular-nums',
-            }}
-          >
-            {item.value}
-          </span>
-        </div>
-      ))}
+    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0 8px', minHeight: '36px' }}>
+      <span aria-hidden="true" style={{ width: '8px', height: '8px', borderRadius: '2px', background: swatch, flexShrink: 0 }} />
+      <Label {...label} />
+      {/* A very large amount drops to its own line, still on the right. */}
+      <span style={{ marginLeft: 'auto' }}><Amount strong={strong}>{value}</Amount></span>
     </div>
   )
 }

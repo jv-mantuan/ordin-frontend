@@ -20,6 +20,8 @@ const NAV_ITEMS: { to: string; label: string; icon: ReactNode; permission: Permi
 const DEFAULT_WIDTH = 200
 const MIN_WIDTH = 180
 const MAX_WIDTH = 320
+/** With 44px buttons the footer needs more room for the user's name. */
+const TOUCH_MIN_WIDTH = 232
 const COLLAPSED_WIDTH = 64
 const KEY_STEP = 16
 const EASE = '220ms cubic-bezier(0.2, 0.8, 0.2, 1)'
@@ -48,12 +50,14 @@ function store(key: string, value: string) {
 
 export function Sidebar() {
   const { colors, isDark, toggleTheme } = useTheme()
-  const { isMobile } = useBreakpoint()
+  const { isMobile, isTablet, isTouch } = useBreakpoint()
   const { user, signOut } = useAuth()
   const { can } = useAccess()
   const navigate = useNavigate()
 
-  const [collapsed, setCollapsed] = useState(() => readStored(COLLAPSED_KEY, (r) => r === 'true', false))
+  // Until the user chooses, it starts collapsed on tablets, where the content needs the room.
+  const [collapsedChoice, setCollapsedChoice] = useState(() => readStored<boolean | null>(COLLAPSED_KEY, (r) => r === 'true', null))
+  const collapsed = collapsedChoice ?? isTablet
   const [width, setWidth] = useState(() =>
     readStored(WIDTH_KEY, (r) => (Number.isFinite(Number(r)) ? clamp(Number(r)) : DEFAULT_WIDTH), DEFAULT_WIDTH),
   )
@@ -66,10 +70,8 @@ export function Sidebar() {
   }
 
   const toggleCollapsed = () => {
-    setCollapsed((c) => {
-      store(COLLAPSED_KEY, String(!c))
-      return !c
-    })
+    store(COLLAPSED_KEY, String(!collapsed))
+    setCollapsedChoice(!collapsed)
   }
 
   const resizeTo = (w: number) => {
@@ -80,20 +82,21 @@ export function Sidebar() {
 
   if (isMobile) return null
 
-  const current = collapsed ? COLLAPSED_WIDTH : width
+  const current = collapsed ? COLLAPSED_WIDTH : isTouch ? Math.max(width, TOUCH_MIN_WIDTH) : width
+  const target = isTouch ? '44px' : '36px'
   const iconButton: React.CSSProperties = {
     background: 'transparent',
     border: 'none',
     cursor: 'pointer',
-    color: colors.textMuted,
+    color: colors.textSecondary,
     padding: '6px',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radius.sm,
     flexShrink: 0,
-    minWidth: '32px',
-    minHeight: '32px',
+    minWidth: target,
+    minHeight: target,
   }
   const themeLabel = isDark ? 'Ativar tema claro' : 'Ativar tema escuro'
 
@@ -110,7 +113,7 @@ export function Sidebar() {
         borderRight: `1px solid ${colors.border}`,
         display: 'flex',
         flexDirection: 'column',
-        height: '100vh',
+        height: '100dvh',
         position: 'sticky',
         top: 0,
         // While dragging, stop text selection across the page.
@@ -165,7 +168,7 @@ export function Sidebar() {
       </div>
 
       {/* Nav */}
-      <nav style={{ flex: 1, padding: '12px 8px', display: 'flex', flexDirection: 'column', gap: '2px', overflow: 'hidden' }}>
+      <nav style={{ flex: 1, padding: '12px 8px', display: 'flex', flexDirection: 'column', gap: '2px', overflowX: 'hidden', overflowY: 'auto' }}>
         {NAV_ITEMS.filter((item) => can(item.permission)).map(({ to, label, icon }) => (
           <NavLink
             key={to}
@@ -180,7 +183,9 @@ export function Sidebar() {
               alignItems: 'center',
               justifyContent: collapsed ? 'center' : 'flex-start',
               gap: spacing.sm,
-              padding: collapsed ? '10px 0' : '8px 10px',
+              flexShrink: 0,
+              minHeight: target,
+              padding: collapsed ? '0' : '0 10px',
               borderRadius: radius.md,
               color: isActive ? colors.textPrimary : colors.textSecondary,
               background: isActive ? colors.bgActive : 'transparent',
@@ -218,8 +223,10 @@ export function Sidebar() {
             display: 'flex',
             alignItems: 'center',
             gap: spacing.sm,
+            justifyContent: collapsed ? 'center' : 'flex-start',
             flex: collapsed ? undefined : 1,
-            minWidth: 0,
+            minHeight: target,
+            minWidth: collapsed ? target : 0,
             textDecoration: 'none',
             borderRadius: radius.sm,
           }}
@@ -286,16 +293,16 @@ export function Sidebar() {
           role="separator"
           aria-label="Redimensionar menu"
           aria-orientation="vertical"
-          aria-valuemin={MIN_WIDTH}
+          aria-valuemin={isTouch ? TOUCH_MIN_WIDTH : MIN_WIDTH}
           aria-valuemax={MAX_WIDTH}
-          aria-valuenow={width}
+          aria-valuenow={current}
           tabIndex={0}
           className={`sidebar-resizer${dragging ? ' is-dragging' : ''}`}
           title="Arraste para redimensionar. Duplo clique volta ao tamanho padrão."
           onPointerDown={(e) => {
             e.preventDefault()
             e.currentTarget.setPointerCapture(e.pointerId)
-            drag.current = { startX: e.clientX, startWidth: width }
+            drag.current = { startX: e.clientX, startWidth: current }
             setDragging(true)
           }}
           onPointerMove={(e) => {
@@ -315,8 +322,8 @@ export function Sidebar() {
           onDoubleClick={() => resizeTo(DEFAULT_WIDTH)}
           onKeyDown={(e) => {
             const next =
-              e.key === 'ArrowRight' ? width + KEY_STEP
-              : e.key === 'ArrowLeft' ? width - KEY_STEP
+              e.key === 'ArrowRight' ? current + KEY_STEP
+              : e.key === 'ArrowLeft' ? current - KEY_STEP
               : e.key === 'Home' ? MIN_WIDTH
               : e.key === 'End' ? MAX_WIDTH
               : null

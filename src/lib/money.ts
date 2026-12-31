@@ -20,13 +20,14 @@ export function parseAmount(input: string): number {
   return Number.NaN
 }
 
-/** Formats a number for a pt-BR amount input, e.g. 1234.5 -> "1234,50". */
-export function formatAmountInput(value: number): string {
-  return value.toLocaleString('pt-BR', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-    useGrouping: false,
-  })
+/** The only amount in a pasted text ("50 reais", "Total: R$ 1.234,56"). NaN if there is none, several or a negative one. */
+export function parsePastedAmount(text: string): number {
+  const numbers = text.match(/[.,]?\d[\d.,]*/g) ?? []
+  if (numbers.length !== 1 || /[-−]\s*(R\$)?\s*[.,]?\d/i.test(text)) return Number.NaN
+  const number = numbers[0].replace(/[.,]$/, '')
+  // ",50" is fifty cents; ".500" could be anything.
+  if (/^[.,]/.test(number)) return /^[.,]\d{1,2}$/.test(number) ? Number(`0.${number.slice(1)}`) : Number.NaN
+  return parseAmount(number)
 }
 
 /** Formats a number as Brazilian currency, e.g. 1234.5 -> "R$ 1.234,50". */

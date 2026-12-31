@@ -30,7 +30,7 @@ export function AuthButton({ loading, disabled, children, ...rest }: AuthButtonP
         color: colors.white,
         fontSize: '14px',
         fontWeight: 600,
-        cursor: isDisabled ? 'not-allowed' : 'pointer',
+        cursor: isDisabled ? 'default' : 'pointer',
         opacity: isDisabled && !loading ? 0.6 : 1,
         display: 'flex',
         alignItems: 'center',

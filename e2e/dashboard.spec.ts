@@ -80,7 +80,7 @@ test('a transaction on the 1st counts in its own month and day', async ({ page, 
 
   await page.goto('/')
   await expect(page.getByText(name, { exact: true })).toBeVisible()
-  await expect(page.locator('svg').getByText(new RegExp(`^(01/${mm}|${mm}/01)/2031$`))).toBeVisible()
+  await expect(page.locator('svg').getByText(`01/${mm}`, { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Mês anterior' }).click()
   await expect(page.getByText(name, { exact: true })).toHaveCount(0)
 })
@@ -90,15 +90,123 @@ test('a failed summary shows an error instead of zeros, and can be retried', asy
   await page.route('**/v1/transactions/summary?**', (route) =>
     fail
       ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'Erro interno' }) })
-      : route.fallback(),
+      : route.fulfill({
+          json: {
+            data: {
+              income: 200, expense: 100, balance: 100,
+              expenseByCategory: [{ categoryId: 'c1', categoryName: 'Única', total: 100 }],
+              expenseByDay: [{ day: '2026-11-14', total: 100 }],
+            },
+            metadata: { requestId: 'x', timestamp: '' },
+          },
+        }),
   )
   await page.goto('/')
   await expect(page.getByText('Não foi possível carregar o resumo do mês. Verifique sua conexão.')).toBeVisible()
   await expect(page.getByText('—', { exact: true })).toHaveCount(3)
-  await expect(page.getByText('Nenhum gasto contabilizado', { exact: false })).toHaveCount(0)
+  await expect(page.getByText('Despesas por Categoria')).toHaveCount(0)
 
   fail = false
   await page.getByRole('button', { name: 'Tentar de novo' }).click()
   await expect(page.getByText('Não foi possível carregar o resumo do mês. Verifique sua conexão.')).toHaveCount(0)
   await expect(page.getByText('Despesas por Categoria')).toBeVisible()
+  await expect(page.getByText('50% das receitas gastas')).toBeVisible()
+})
+
+test('after creating a transaction, the menu works under the toast and the dashboard explains its charts', async ({ page, request }, testInfo) => {
+  const category = await createCategoryViaApi(request, uniqueName(testInfo, 'Cat toast'))
+  // A month no other spec uses, one per project: mobile and desktop share the same user.
+  const month = testInfo.project.name === 'mobile' ? 3 : 7
+  await page.clock.setFixedTime(new Date(2032, month, 15, 12, 0))
+  const link = (name: string) => page.getByRole('link', { name, exact: true }).filter({ visible: true })
+  const create = async (type: string) => {
+    await page.getByRole('button', { name: '+ Nova transação' }).click()
+    await page.getByLabel('Descrição').fill(uniqueName(testInfo, type))
+    await page.getByLabel('Valor').fill('50,00')
+    await page.getByLabel('Tipo').selectOption({ label: type })
+    await page.getByLabel('Categoria').selectOption({ label: category.name })
+    await page.getByRole('button', { name: 'Salvar' }).click()
+    await expect(page.getByText('Transação criada com sucesso!').first()).toBeVisible()
+    // Shorter than the toast: waiting for it to leave would hide the problem.
+    await link('Dashboard').click({ timeout: 1500 })
+  }
+
+  await page.goto('/transacoes')
+  await create('Receita')
+  await expect(page.getByText(/^Sem despesas em /)).toBeVisible()
+  await expect(page.locator('[data-bar=income]').first()).toBeVisible()
+
+  await link('Transações').click()
+  await create('Despesa')
+  await expect(page.getByText('Despesas por Categoria')).toBeVisible()
+  await expect(page.getByText(/^Sem despesas em /)).toHaveCount(0)
+  // Both bars of the day. Their values are always on top on touch screens, and by the pointer with a mouse.
+  await expect(page.locator('[data-bar=expense]').first()).toBeVisible()
+  const values = page.locator('svg [data-value]')
+  if (testInfo.project.use.hasTouch) {
+    await expect(values.filter({ hasText: '50,00' })).toHaveCount(2)
+    return
+  }
+  await expect(values).toHaveCount(0)
+  const box = (await page.locator('[data-hit]').first().boundingBox())!
+  const mouse = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  await page.mouse.move(mouse.x, mouse.y)
+  const tooltip = page.locator('[data-tooltip]')
+  await expect(tooltip.getByText('R$ 50,00')).toHaveCount(2)
+  const tip = (await tooltip.boundingBox())!
+  expect(tip.x - mouse.x).toBeGreaterThan(0)
+  expect(tip.x - mouse.x).toBeLessThan(20)
+  // Beside the bars, still in the column of that day: nothing to show.
+  await page.mouse.move(box.x - 40, mouse.y)
+  await expect(tooltip).toHaveCount(0)
+})
+
+test('the spent share is exact and the last date of a full month is not cut', async ({ page }) => {
+  const days = Array.from({ length: 31 }, (_, i) => ({ day: `2026-12-${String(i + 1).padStart(2, '0')}`, total: 1 }))
+  await page.route('**/v1/transactions/summary?**', (route) =>
+    route.fulfill({
+      json: {
+        // 29 / 100 * 100 is 28.999… in floating point.
+        data: { income: 100, expense: 29, balance: 71, expenseByCategory: [{ categoryId: 'c1', categoryName: 'Única', total: 29 }], expenseByDay: days, incomeByDay: days },
+        metadata: { requestId: 'x', timestamp: '' },
+      },
+    }),
+  )
+  for (const width of [375, 768, 1366]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/')
+    await expect(page.getByText('29% das receitas gastas')).toBeVisible()
+    const cut = await page.locator('svg:has([data-day])').evaluate((svg) => {
+      const edge = svg.getBoundingClientRect().right
+      return Array.from(svg.querySelectorAll('text')).filter((t) => t.getBoundingClientRect().right > edge).map((t) => t.textContent)
+    })
+    expect(cut, `dates cut at ${width}px`).toEqual([])
+  }
+})
+
+test('huge totals stay on one line', async ({ page }, testInfo) => {
+  const big = 9_999_999_999_999.99
+  await page.route('**/v1/transactions/summary?**', (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          income: big, expense: 1_234_567_890.12, balance: -big,
+          expenseByCategory: [{ categoryId: 'a', categoryName: 'Imóveis', total: 1_234_567_890.12 }],
+          expenseByDay: [{ day: '2026-12-10', total: 1_234_567_890.12 }], incomeByDay: [{ day: '2026-12-10', total: big }],
+        },
+        metadata: { requestId: 'x', timestamp: '' },
+      },
+    }),
+  )
+  for (const width of [360, 768, 1024, 1366]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/')
+    const values = page.getByRole('main').getByText(/^-?R\$\s[\d.]+,\d{2}$/).filter({ visible: true })
+    await expect(page.getByTitle('Imóveis')).toBeVisible()
+    const broken = await values.evaluateAll((els) => els.filter((el) => el instanceof HTMLElement && !el.closest('table'))
+      .filter((el) => el.getBoundingClientRect().height > parseFloat(getComputedStyle(el).fontSize) * 1.7 || el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display === 'block')
+      .map((el) => el.textContent))
+    expect(broken, `amounts broken at ${width}px`).toEqual([])
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/huge-${testInfo.project.name}-${width}.png` })
+  }
 })

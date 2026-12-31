@@ -21,6 +21,7 @@ import { AuthProvider } from './context/AuthProvider'
 import { useTheme } from './context/ThemeContext'
 import { useAccess } from './hooks/useAccess'
 import { useBreakpoint } from './hooks/useBreakpoint'
+import { radius } from './theme'
 import { ToastContainer } from 'react-toastify'
 import 'react-toastify/dist/ReactToastify.css'
 
@@ -59,7 +60,7 @@ function AppShell() {
   // Nothing is drawn until the permissions are known, so no forbidden screen or menu item ever flashes.
   if (failed) {
     return (
-      <main style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', background: colors.appBackground }}>
+      <main style={{ minHeight: '100dvh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', background: colors.appBackground }}>
         <StatusMessage
           title="Não foi possível carregar sua conta"
           text="O servidor não respondeu. Verifique sua conexão e tente de novo."
@@ -78,12 +79,15 @@ function AppShell() {
       <div data-app-shell style={{
         display: 'flex',
         flexDirection: 'row',
-        height: '100vh',
+        height: '100dvh',
+        // Keeps the content clear of the notch when a phone is held sideways.
+        paddingLeft: 'env(safe-area-inset-left)',
+        paddingRight: 'env(safe-area-inset-right)',
         background: colors.appBackground,
         overflow: 'hidden',
       }}>
         <Sidebar />
-        <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
+        <div style={{ flex: 1, minWidth: 0, display: 'flex', overflow: 'hidden' }}>
           <Routes>
             <Route path="/" element={<RequirePermission permission="basic"><DashboardPage /></RequirePermission>} />
             <Route path="/transacoes" element={<RequirePermission permission="basic"><TransactionsPage /></RequirePermission>} />
@@ -101,7 +105,7 @@ function AppShell() {
 }
 
 function Toasts() {
-  const { colors } = useTheme()
+  const { colors, isDark } = useTheme()
   const { isMobile } = useBreakpoint()
   return (
     <ToastContainer
@@ -110,14 +114,25 @@ function Toasts() {
       hideProgressBar={false}
       newestOnTop
       closeOnClick
-      theme="dark"
+      theme={isDark ? 'dark' : 'light'}
+      // On phones it floats above the BottomNav. The offset belongs to the container: as a margin of the
+      // toast, the container still covered the menu and took its taps.
+      style={{
+        pointerEvents: 'none',
+        ...(isMobile && {
+          bottom: 'calc(72px + env(safe-area-inset-bottom))',
+          left: 'auto',
+          right: '16px',
+          width: 'min(400px, calc(100vw - 32px))',
+        }),
+      }}
       toastStyle={{
-        background: colors.bgCard,
-        backdropFilter: colors.glassBlur,
-        WebkitBackdropFilter: colors.glassBlur,
+        pointerEvents: 'auto',
+        borderRadius: radius.md,
+        background: colors.floatBg,
         color: colors.textPrimary,
         border: `1px solid ${colors.border}`,
-        marginBottom: isMobile ? '64px' : '0',
+        marginBottom: '8px',
       }}
     />
   )

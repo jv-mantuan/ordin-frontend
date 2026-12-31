@@ -2,17 +2,31 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { radius } from '../../theme'
 import { useTheme } from '../../context/ThemeContext'
 
-/** Just below the button, in the coordinates of its offsetParent (the positioned card). */
-const tipTop = (button: HTMLButtonElement | null) =>
-  button ? `${button.offsetTop + button.offsetHeight - 6}px` : '64px'
+const MAX_WIDTH = 320
+/** Distance kept from the edges of the card. */
+const EDGE = 14
+
+/** Just below the button, inside its offsetParent (the positioned card). */
+function tipPlace(button: HTMLButtonElement | null): React.CSSProperties {
+  const card = button?.offsetParent
+  if (!button || !card) return { top: 64, left: EDGE, maxWidth: MAX_WIDTH }
+  const maxWidth = Math.min(MAX_WIDTH, card.clientWidth - EDGE * 2)
+  const fits = button.offsetLeft + maxWidth <= card.clientWidth - EDGE
+  return {
+    top: button.offsetTop + button.offsetHeight - 6,
+    // Starts at the button, or ends at the edge of the card when there is no room to its right.
+    ...(fits ? { left: Math.max(EDGE, button.offsetLeft) } : { right: EDGE }),
+    maxWidth,
+  }
+}
 
 /**
  * "i" button with a tooltip.
  * - Mouse: opens on hover; stays open while the pointer is on the button or the tooltip (WCAG 1.4.13).
  * - Touch / click / keyboard: each activation toggles it.
  * - Esc or a tap outside closes it. Keyboard focus also shows it.
- * The tooltip spans the nearest positioned ancestor (the card) just below the button, so it never
- * overflows a narrow screen wherever the button sits inside the card.
+ * The tooltip opens just below the button and stays inside the nearest positioned ancestor (the card),
+ * so it never overflows a narrow screen.
  */
 type TipState = 'closed' | 'hover' | 'pinned'
 
@@ -25,8 +39,8 @@ export function InfoTip({ label, text }: { label: string; text: string }) {
   const tipId = useId()
   const visible = state !== 'closed'
   // Measured when it opens (event handlers), never during render.
-  const [top, setTop] = useState('64px')
-  const place = () => setTop(tipTop(buttonRef.current))
+  const [position, setPosition] = useState(() => tipPlace(null))
+  const place = () => setPosition(tipPlace(buttonRef.current))
 
   const cancelClose = () => window.clearTimeout(closeTimer.current)
   const softOpen = () => { cancelClose(); place(); setState((s) => (s === 'closed' ? 'hover' : s)) }
@@ -84,10 +98,8 @@ export function InfoTip({ label, text }: { label: string; text: string }) {
           id={tipId}
           role="tooltip"
           style={{
-            position: 'absolute', left: '14px', right: '14px', top, zIndex: 20,
-            background: isDark ? colors.bgCardElevated : colors.bgSurface,
-            backdropFilter: colors.glassBlur,
-            WebkitBackdropFilter: colors.glassBlur,
+            position: 'absolute', width: 'max-content', ...position, zIndex: 20,
+            background: colors.floatBg,
             border: `1px solid ${colors.border}`, borderRadius: radius.md,
             padding: '12px 14px', fontSize: '13px', lineHeight: 1.55, fontWeight: 400,
             color: colors.textPrimary,
@@ -100,8 +112,8 @@ export function InfoTip({ label, text }: { label: string; text: string }) {
         </span>
       )}
       <style>{`
-        .stat-info-btn { color: ${colors.textMuted}; transition: color 0.15s, transform 0.1s; }
-        .stat-info-btn:hover { color: ${colors.textSecondary}; }
+        .stat-info-btn { color: ${colors.textSecondary}; transition: color 0.15s, transform 0.1s; }
+        .stat-info-btn:hover { color: ${colors.textPrimary}; }
         .stat-info-btn[aria-expanded="true"] { color: ${colors.accentGreenBright}; }
         .stat-info-btn:focus-visible { outline: 2px solid ${colors.accentGreenBright}; outline-offset: -6px; }
         .stat-info-btn:active { transform: scale(0.92); }

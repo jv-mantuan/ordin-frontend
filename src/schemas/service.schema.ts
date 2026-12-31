@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { isFullDate, UNFINISHED_DATE_MESSAGE } from '../lib/period'
 
 /** Same ceiling as the API (numeric(18,2)). */
 export const MAX_AMOUNT = 9_999_999_999_999.99
@@ -17,7 +18,7 @@ export const serviceSchema = z
   .object({
     name: z.string().min(1, 'Nome é obrigatório').max(200, 'Nome muito longo (máx. 200 caracteres)'),
     clientName: z.string().max(150, 'Cliente muito longo (máx. 150 caracteres)'),
-    date: z.string().min(1, 'Data é obrigatória'),
+    date: z.string().min(1, 'Data é obrigatória').refine((day) => day === '' || isFullDate(day), UNFINISHED_DATE_MESSAGE),
     amount: money('Valor'),
     receivedAmount: money('Valor recebido'),
     expenses: money('Gastos'),
