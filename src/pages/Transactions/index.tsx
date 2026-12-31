@@ -1,8 +1,10 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import { ImportDialog } from '../../components/import/ImportDialog'
 import { useTransactionsInfinite, useCreateTransaction, useUpdateTransaction, useDeleteTransaction } from '../../hooks/useTransactions'
 import { LoadMore } from '../../components/shared/LoadMore'
 import { useCategories } from '../../hooks/useCategories'
 import { useBreakpoint } from '../../hooks/useBreakpoint'
+import { useButtonStyle } from '../../hooks/useButtonStyle'
 import { useConfirm } from '../../hooks/useConfirm'
 import { useInputStyle } from '../../hooks/useInputStyle'
 import { useSingleRun } from '../../hooks/useSingleRun'
@@ -21,7 +23,7 @@ import { radius } from '../../theme'
 import { useTheme } from '../../context/ThemeContext'
 import { transactionSchema } from '../../schemas/transaction.schema'
 import { formatBRL, parseAmount } from '../../lib/money'
-import { todayISO } from '../../lib/date'
+import { timeOf, toInstant, todayISO } from '../../lib/date'
 import { isInRange, MAX_DATE, MIN_DATE } from '../../lib/period'
 import { transactionRange } from '../../lib/month'
 import { errorMessage } from '../../lib/apiError'
@@ -34,6 +36,7 @@ export function TransactionsPage() {
   const { colors } = useTheme()
   const { isMobile } = useBreakpoint()
   const inputStyle = useInputStyle()
+  const linkStyle = useButtonStyle()
   const { confirm, confirmDialog } = useConfirm()
   const [filter, setFilter] = useState<Filter>('all')
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
@@ -44,6 +47,7 @@ export function TransactionsPage() {
     amount: '',
     type: '0',
     date: '',
+    time: '',
     categoryId: '',
   })
   const { range, periodProps } = usePeriodFilter()
@@ -57,6 +61,9 @@ export function TransactionsPage() {
   const createTransaction = useCreateTransaction()
   const updateTransaction = useUpdateTransaction()
   const deleteTransaction = useDeleteTransaction()
+  const timeInput = useRef<HTMLInputElement>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const [importFile, setImportFile] = useState<File | null>(null)
 
   const tabs: { label: string; value: Filter }[] = [
     { label: 'Todos', value: 'all' },
@@ -76,6 +83,7 @@ export function TransactionsPage() {
       amount: '',
       type: '0',
       date: todayISO(),
+      time: '',
       categoryId: categories[0]?.id ?? '',
     })
     setIsCreateModalOpen(true)
@@ -89,6 +97,7 @@ export function TransactionsPage() {
       amount: formatBRL(Number(tx.amount)),
       type: String(tx.type),
       date: new Date(tx.date).toISOString().split('T')[0], // Extracting YYYY-MM-DD
+      time: timeOf(tx.date),
       categoryId: tx.categoryId || '',
     })
     setIsCreateModalOpen(true)
@@ -120,11 +129,18 @@ export function TransactionsPage() {
   }
 
   const handleSaveTransaction = useSingleRun(async () => {
+    // A half-typed time reaches the state as '', the same as a blank one: only the field knows.
+    if (timeInput.current?.validity.badInput) {
+      setFormError('Complete a hora ou deixe em branco.')
+      return
+    }
+
     const parsed = transactionSchema.safeParse({
       name: formData.name.trim(),
       amount: parseAmount(formData.amount),
       type: Number(formData.type),
       date: formData.date,
+      time: formData.time,
       categoryId: formData.categoryId,
     })
 
@@ -134,14 +150,11 @@ export function TransactionsPage() {
     }
 
     try {
-      const payload = {
-        ...parsed.data,
-        type: parsed.data.type as TransactionType,
-        date: new Date(parsed.data.date),
-      }
+      const { date, time, ...fields } = parsed.data
+      const payload = { ...fields, type: fields.type as TransactionType, date: new Date(toInstant(date, time)) }
 
       // A success message for something that is not on the list would look like a failure.
-      const hidden = (filter !== 'all' && filter !== payload.type) || !isInRange(parsed.data.date, range)
+      const hidden = (filter !== 'all' && filter !== payload.type) || !isInRange(date, range)
       const note = hidden ? ' Ela não aparece na lista por causa dos filtros.' : ''
 
       if (editingId) {
@@ -177,9 +190,19 @@ export function TransactionsPage() {
     columnGap: '12px',
   }
 
+  const createButton = <Button variant="primary" onClick={openCreateModal}>+ Nova transação</Button>
+  const spreadsheetActions = (
+    <div style={{ display: 'flex', gap: isMobile ? '10px' : '8px' }}>
+      <a className="ui-btn" href="/modelo-transacoes.xlsx" download style={{ ...linkStyle, flex: isMobile ? 1 : undefined, textDecoration: 'none' }}>
+        Baixar modelo
+      </a>
+      <Button onClick={() => fileInput.current?.click()} style={{ flex: isMobile ? 1 : undefined }}>Importar planilha</Button>
+    </div>
+  )
+
   return (
     <>
-      <Page title="Transações" actions={<Button variant="primary" onClick={openCreateModal}>+ Nova transação</Button>}>
+      <Page title="Transações" actions={isMobile ? <>{createButton}{spreadsheetActions}</> : <>{spreadsheetActions}{createButton}</>}>
         <FilterBar>
           <PeriodFilter {...periodProps} />
           <FilterPills label="Filtrar transações" options={tabs} value={filter} onChange={setFilter} />
@@ -215,6 +238,18 @@ export function TransactionsPage() {
         )}
       </Page>
 
+      <input
+        ref={fileInput}
+        type="file"
+        accept=".xlsx,.csv"
+        hidden
+        onChange={(event) => {
+          setImportFile(event.target.files?.[0] ?? null)
+          // Otherwise choosing the same file, now corrected, would not fire this again.
+          event.target.value = ''
+        }}
+      />
+      {importFile && <ImportDialog file={importFile} onClose={() => setImportFile(null)} />}
       {confirmDialog}
       {isCreateModalOpen && (
         <FormDialog
@@ -280,24 +315,37 @@ export function TransactionsPage() {
                 />
               </FormField>
 
-              <FormField label="Categoria">
-                <select
-                  value={formData.categoryId}
+              <FormField label="Hora" hint="opcional">
+                <input
+                  ref={timeInput}
+                  type="time"
+                  value={formData.time}
                   onChange={(event) => {
-                    setFormData((current) => ({ ...current, categoryId: event.target.value }))
+                    setFormData((current) => ({ ...current, time: event.target.value }))
                     if (formError) setFormError(null)
                   }}
-                  style={selectStyle}
-                >
-                  <option value="">Selecione</option>
-                  {categories.map((category) => (
-                    <option key={category.id} value={category.id}>
-                      {category.name}
-                    </option>
-                  ))}
-                </select>
+                  style={inputStyle}
+                />
               </FormField>
             </div>
+
+            <FormField label="Categoria">
+              <select
+                value={formData.categoryId}
+                onChange={(event) => {
+                  setFormData((current) => ({ ...current, categoryId: event.target.value }))
+                  if (formError) setFormError(null)
+                }}
+                style={selectStyle}
+              >
+                <option value="">Selecione</option>
+                {categories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+              </select>
+            </FormField>
         </FormDialog>
       )}
     </>

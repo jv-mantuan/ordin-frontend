@@ -2,6 +2,7 @@ import type { TransactionWithCategoryNameDto } from '../../types/transaction'
 import { radius } from '../../theme'
 import { useTheme } from '../../context/ThemeContext'
 import { useElementWidth } from '../../hooks/useElementWidth'
+import { formatTransactionDate } from '../../lib/date'
 import { EditDeleteActions } from './EditDeleteActions'
 
 interface TransactionTableProps {
@@ -17,9 +18,6 @@ const TABLE_MIN_WIDTH = 820
 
 function formatCurrency(value: number) {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value)
-}
-function formatDate(dateValue: string | Date) {
-  return new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC' }).format(new Date(dateValue))
 }
 
 export function TransactionTable({ transactions, isLoading, emptyTitle = 'Nenhuma transação neste período', onEdit, onDelete }: TransactionTableProps) {
@@ -91,7 +89,7 @@ export function TransactionTable({ transactions, isLoading, emptyTitle = 'Nenhum
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 8px', minWidth: 0 }}>
                 {category(tx)}
                 {type(tx)}
-                <span style={{ fontSize: '12px', color: colors.textSecondary }}>{formatDate(tx.date)}</span>
+                <span style={{ fontSize: '12px', color: colors.textSecondary, whiteSpace: 'nowrap' }}>{formatTransactionDate(tx.date)}</span>
               </div>
               {hasActions && actions(tx)}
             </div>
@@ -131,7 +129,7 @@ export function TransactionTable({ transactions, isLoading, emptyTitle = 'Nenhum
               {/* Takes the leftover width and wraps, so the amount and the actions always fit. */}
               <td style={{ ...cell, width: '100%', minWidth: '160px', whiteSpace: 'normal', overflowWrap: 'anywhere', color: colors.textPrimary, fontWeight: 500 }}>{tx.name}</td>
               <td style={cell}>{type(tx)}</td>
-              <td style={cell}>{formatDate(tx.date)}</td>
+              <td style={cell}>{formatTransactionDate(tx.date)}</td>
               <td style={{ ...cell, textAlign: 'right', color: tone(tx), fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{amount(tx)}</td>
               {hasActions && <td style={{ ...cell, paddingLeft: 0 }}>{actions(tx)}</td>}
             </tr>

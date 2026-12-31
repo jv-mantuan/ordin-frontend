@@ -1,5 +1,6 @@
 import client, { type ApiResponse } from './client'
 import type { Page, PageParams } from '../types/page'
+import type { ImportRequest, ImportResult } from '../types/transactionImport'
 import type {
   TransactionDto,
   TransactionFilters,
@@ -20,6 +21,9 @@ export const transactionsApi = {
 
   create: (data: TransactionRequest) =>
     client.post<ApiResponse<TransactionDto>>('/v1/transactions', data),
+
+  import: (data: ImportRequest) =>
+    client.post<ApiResponse<ImportResult>>('/v1/transactions/import', data),
 
   update: (id: string, data: TransactionRequest) =>
     client.put<ApiResponse<TransactionDto>>(`/v1/transactions/${id}`, data),
