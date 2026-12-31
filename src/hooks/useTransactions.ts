@@ -1,7 +1,8 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { transactionsApi } from '../api/transactions'
+import { createdWithin, createOnce, saveOrFind } from '../lib/apiError'
 import { monthRange, TRANSACTION_TIME_ZONE } from '../lib/month'
-import type { TransactionFilters, TransactionRequest } from '../types/transaction'
+import type { TransactionDto, TransactionFilters, TransactionRequest } from '../types/transaction'
 
 const KEY = ['transactions']
 
@@ -49,12 +50,47 @@ function useTransactionMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TRe
   })
 }
 
+interface Creation {
+  data: TransactionRequest
+  /** Ids on the list when the form was opened: an equal record the person could already see is another one. */
+  listed: ReadonlySet<string | undefined>
+}
+
+const isSame = (saved: TransactionDto, data: TransactionRequest) =>
+  saved.name === data.name &&
+  saved.amount === data.amount &&
+  saved.type === data.type &&
+  saved.categoryId === data.categoryId &&
+  new Date(saved.date).getTime() === data.date.getTime()
+
+/** Looks at the exact instant, newest first: a backdated entry may sit behind hundreds of others in the list. */
+async function findCreated({ data, listed }: Creation, elapsed: () => number): Promise<TransactionDto | undefined> {
+  const from = data.date.toISOString()
+  const to = new Date(data.date.getTime() + 1).toISOString()
+  const { data: page, metadata } = (await transactionsApi.getPage({ from, to, limit: 100 })).data
+  const isNew = createdWithin(elapsed(), metadata.timestamp)
+  return page.items.find((t) => isNew(t) && isSame(t, data) && !listed.has(t.id))
+}
+
 export const useCreateTransaction = () =>
-  useTransactionMutation((data: TransactionRequest) => transactionsApi.create(data).then((r) => r.data.data))
+  useTransactionMutation((creation: Creation) =>
+    createOnce<TransactionDto>(
+      'transactions',
+      creation.data,
+      () => transactionsApi.create(creation.data).then((r) => r.data.data),
+      (elapsed) => findCreated(creation, elapsed),
+    ),
+  )
 
 export const useUpdateTransaction = () =>
   useTransactionMutation(({ id, data }: { id: string; data: TransactionRequest }) =>
-    transactionsApi.update(id, data).then((r) => r.data.data),
+    saveOrFind<TransactionDto>(
+      () => transactionsApi.update(id, data).then((r) => r.data.data),
+      async () => {
+        const current = (await transactionsApi.getById(id)).data.data
+        return isSame(current, data) ? current : undefined
+      },
+    ),
   )
 
 export const useDeleteTransaction = () => useTransactionMutation((id: string) => transactionsApi.delete(id))

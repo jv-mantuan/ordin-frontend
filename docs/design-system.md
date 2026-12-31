@@ -92,6 +92,7 @@ Toda tela com login usa `Page`:
 
 - Diálogo centralizado; no celular, folha que sobe do rodapé.
 - Título, erro e botões ficam fixos. Só os campos rolam.
+- **Enter** em um campo salva: `FormDialog` é um `<form>`. Em anotações, cria uma linha.
 - O botão de sair é **Cancelar**. Em Serviços é **Fechar**, porque lá "Cancelar" é uma ação sobre o serviço.
 - É desenhado direto no `<body>`. Um ancestral com `transform`, como `.animate-fade`, prenderia o `position: fixed`.
 

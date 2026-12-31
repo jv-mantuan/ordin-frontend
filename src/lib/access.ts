@@ -12,6 +12,11 @@ export function hasPermission(granted: readonly Permission[], required: Permissi
   return granted.includes('master') || granted.includes(required)
 }
 
+export const withPermission = (granted: readonly Permission[], permission: Permission, on: boolean) => {
+  const others = granted.filter((p) => p !== permission)
+  return on ? [...others, permission] : others
+}
+
 export function homePath(granted: readonly Permission[]): string | null {
   if (hasPermission(granted, 'basic')) return '/'
   if (hasPermission(granted, 'services')) return '/servicos'

@@ -1,7 +1,8 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { servicesApi } from '../api/services'
+import { createdWithin, createOnce, saveOrFind } from '../lib/apiError'
 import type { DateRange } from '../lib/period'
-import type { ServiceRequest, ServiceStatus } from '../types/service'
+import type { ServiceDto, ServiceRequest, ServiceStatus } from '../types/service'
 
 const KEY = ['services']
 
@@ -31,12 +32,40 @@ function useServiceMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult
   })
 }
 
+interface Creation {
+  data: ServiceRequest
+  /** Ids on the list when the form was opened: an equal record the person could already see is another one. */
+  listed: ReadonlySet<string>
+}
+
+const isSame = (saved: ServiceDto, data: ServiceRequest) =>
+  (Object.keys(data) as (keyof ServiceRequest)[]).every((key) => saved[key] === data[key])
+
+async function findCreated({ data, listed }: Creation, elapsed: () => number): Promise<ServiceDto | undefined> {
+  const { data: page, metadata } = (await servicesApi.getPage({ from: data.date, to: data.date, limit: 100 })).data
+  const isNew = createdWithin(elapsed(), metadata.timestamp)
+  return page.items.find((s) => isNew(s) && isSame(s, data) && !listed.has(s.id))
+}
+
 export const useCreateService = () =>
-  useServiceMutation((data: ServiceRequest) => servicesApi.create(data).then((r) => r.data.data))
+  useServiceMutation((creation: Creation) =>
+    createOnce(
+      'services',
+      creation.data,
+      () => servicesApi.create(creation.data).then((r) => r.data.data),
+      (elapsed) => findCreated(creation, elapsed),
+    ),
+  )
 
 export const useUpdateService = () =>
   useServiceMutation(({ id, data }: { id: string; data: ServiceRequest }) =>
-    servicesApi.update(id, data).then((r) => r.data.data),
+    saveOrFind(
+      () => servicesApi.update(id, data).then((r) => r.data.data),
+      async () => {
+        const current = (await servicesApi.getById(id)).data.data
+        return isSame(current, data) ? current : undefined
+      },
+    ),
   )
 
 export const useCompleteService = () =>
