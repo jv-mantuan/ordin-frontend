@@ -74,6 +74,7 @@ Toda tela com login usa `Page`:
 | `EditDeleteActions` | Editar e excluir no fim de uma linha |
 | `FilterBar` | Linha de filtros acima de uma lista. O período vem primeiro, à esquerda |
 | `FilterPills` | Filtro de uma opção entre várias |
+| `MonthPicker` | Nome do mês que abre a escolha de mês e ano |
 | `PeriodFilter` e `usePeriodFilter()` | Período pronto ou personalizado, e o intervalo a enviar para a API |
 | `Switch` | Liga/desliga ao lado de um texto ou em coluna de tabela |
 | `SwitchPill` | Liga/desliga com o nome dentro, para vários na mesma linha no celular |

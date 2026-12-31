@@ -5,6 +5,7 @@ import { useBreakpoint } from '../../hooks/useBreakpoint'
 import { useElementWidth } from '../../hooks/useElementWidth'
 import { Button } from '../../components/shared/Button'
 import { IconButton } from '../../components/shared/IconButton'
+import { MonthPicker } from '../../components/shared/MonthPicker'
 import { Page } from '../../components/shared/Page'
 import { SplitBar } from '../../components/shared/SplitBar'
 import { StatCard } from '../../components/shared/StatCard'
@@ -25,12 +26,6 @@ const INFO = {
 
 /** Below this content width the three totals no longer fit side by side. */
 const THREE_CARDS_WIDTH = 580
-
-/** "novembro de 2026" → "Novembro de 2026" (only the first letter, unlike CSS capitalize). */
-function monthTitle(date: Date) {
-  const text = date.toLocaleString('pt-BR', { month: 'long', year: 'numeric' })
-  return text.charAt(0).toUpperCase() + text.slice(1)
-}
 
 function formatCurrency(value: number) {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value)
@@ -123,17 +118,14 @@ export function DashboardPage() {
     <Page title="Dashboard" actions={<Button variant="primary" onClick={() => navigate('/transacoes')}>+ Nova transação</Button>}>
         {/* On phones the month takes the width of the cards, with the arrows at the edges. */}
         <div style={{
-          display: 'flex', alignItems: 'center', justifyContent: isMobile ? 'space-between' : 'center', gap: '12px',
+          position: 'relative', display: 'flex', alignItems: 'center', justifyContent: isMobile ? 'space-between' : 'center', gap: '12px',
           marginBottom: isMobile ? '14px' : '24px',
           ...(isMobile && { background: colors.bgCard, border: `1px solid ${colors.cardBorder}`, borderRadius: radius.md }),
         }}>
           <IconButton label="Mês anterior" bordered={!isMobile} onClick={handlePrevMonth} style={{ borderRadius: isMobile ? radius.md : radius.full }}>
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
           </IconButton>
-          {/* Fixed min width so the arrows barely move between months; never wraps. */}
-          <div aria-live="polite" style={{ fontSize: isMobile ? '16px' : '18px', fontWeight: 600, color: colors.textPrimary, minWidth: isMobile ? 0 : '190px', whiteSpace: 'nowrap', textAlign: 'center', letterSpacing: '-0.01em' }}>
-            {monthTitle(currentDate)}
-          </div>
+          <MonthPicker value={currentDate} onChange={setCurrentDate} />
           <IconButton label="Próximo mês" bordered={!isMobile} onClick={handleNextMonth} style={{ borderRadius: isMobile ? radius.md : radius.full }}>
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
           </IconButton>
