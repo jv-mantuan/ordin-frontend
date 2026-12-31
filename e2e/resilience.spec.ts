@@ -7,7 +7,8 @@ const AUTH = { Authorization: 'Bearer e2e' }
 const NO_ANSWER = 'Sem resposta do servidor. Confira sua conexão e tente de novo.'
 const openScreen = (page: Page, name: string) => page.getByRole('link', { name }).filter({ visible: true }).first().click()
 
-// These rows sit on top of their lists and would push those of other tests off the first page.
+// These rows would push those of other tests off the first page, so each test takes its own away.
+// Services stay under "Todos", newest first: their dates are in 2001, to be at the end of it.
 const created: { categories: string[]; services: string[] } = { categories: [], services: [] }
 
 async function createCategory(request: APIRequestContext, name: string) {
@@ -34,7 +35,9 @@ const service = (name: string, date: string, extra: object = {}) => ({ name, dat
 
 async function servicesNamed(request: APIRequestContext, name: string, day: string) {
   const res = await request.get(`${E2E_API_URL}/v1/services?limit=100&from=${day}&to=${day}`, { headers: AUTH })
-  return ((await res.json()).data.items as { id: string; name: string }[]).filter((s) => s.name === name)
+  const services = ((await res.json()).data.items as { id: string; name: string; amount: number }[]).filter((s) => s.name === name)
+  created.services.push(...services.map((s) => s.id))
+  return services
 }
 
 test('offline, a screen not loaded yet says so instead of looking empty, and loads when back online', async ({ page }) => {
@@ -100,19 +103,19 @@ test('a service whose answer is lost is recognized, but not mistaken for an equa
   const save = async () => {
     await page.getByRole('button', { name: '+ Novo serviço' }).click()
     await dialog.getByLabel('Nome').fill(name)
-    await dialog.getByLabel('Data').fill('2030-04-11')
+    await dialog.getByLabel('Data').fill('2001-02-11')
     await dialog.getByLabel('Valor', { exact: true }).fill('100,00')
     await dialog.getByRole('button', { name: 'Salvar' }).click()
   }
   await save()
   await expect(dialog).toHaveCount(0)
   await expect(page.getByText('Serviço criado com sucesso!')).toBeVisible()
-  expect(await servicesNamed(request, name, '2030-04-11')).toHaveLength(1)
+  expect(await servicesNamed(request, name, '2001-02-11')).toHaveLength(1)
 
   reachesApi = false
   await save()
   await expect(dialog.getByText(NO_ANSWER)).toBeVisible()
-  expect(await servicesNamed(request, name, '2030-04-11')).toHaveLength(1)
+  expect(await servicesNamed(request, name, '2001-02-11')).toHaveLength(1)
 })
 
 /** Fills the open form (transactions or services) and saves. */
@@ -127,12 +130,12 @@ async function saveForm(page: Page, fields: { name: string; date?: string; amoun
 
 async function transactionsNamed(request: APIRequestContext, name: string, day: string) {
   const res = await request.get(`${E2E_API_URL}/v1/transactions?limit=100&from=${day}T00:00:00Z&to=${day}T00:00:01Z`, { headers: AUTH })
-  return ((await res.json()).data.items as { id: string; name: string }[]).filter((t) => t.name === name)
+  return ((await res.json()).data.items as { id: string; name: string; amount: number }[]).filter((t) => t.name === name)
 }
 
 for (const { path, screen, button, day, named } of [
   { path: 'transactions', screen: '/transacoes', button: '+ Nova transação', day: '2030-04-14', named: transactionsNamed },
-  { path: 'services', screen: '/servicos', button: '+ Novo serviço', day: '2030-04-14', named: servicesNamed },
+  { path: 'services', screen: '/servicos', button: '+ Novo serviço', day: '2001-02-14', named: servicesNamed },
 ]) {
   test(`${path}: saving again after the connection dropped does not duplicate`, async ({ page, request }, testInfo) => {
     const category = path === 'transactions' ? (await createCategory(request, uniqueName(testInfo, 'Cat queda'))).name : undefined
@@ -187,14 +190,13 @@ for (const { path, screen, button, day, named } of [
     await saveForm(page, { name, date, amount: '100,00', category })
     await expect(dialog).toHaveCount(0)
     const saved = await named(request, name, date)
-    if (path === 'services') created.services.push(...saved.map((s) => s.id))
     expect(saved).toHaveLength(2)
   })
 
   test(`${path}: typed again while the filter hides the first one, it is not duplicated`, async ({ page, request }, testInfo) => {
     const category = path === 'transactions' ? (await createCategory(request, uniqueName(testInfo, 'Cat filtro'))).name : undefined
     const name = uniqueName(testInfo, 'Filtro')
-    const date = '2030-04-16'
+    const date = path === 'transactions' ? '2030-04-16' : '2001-02-16'
     let first = true
     await page.route(new RegExp(`/v1/${path}$`), async (route) => {
       if (route.request().method() !== 'POST' || !first) return route.fallback()
@@ -217,6 +219,101 @@ for (const { path, screen, button, day, named } of [
     await saveForm(page, { name, date, amount: '100,00', category })
     await expect(dialog).toHaveCount(0)
     expect(await named(request, name, date)).toHaveLength(1)
+  })
+
+  test(`${path}: data corrected after a lost answer changes the record instead of adding one`, async ({ page, request }, testInfo) => {
+    const category = path === 'transactions' ? (await createCategory(request, uniqueName(testInfo, 'Cat corrige'))).name : undefined
+    const name = uniqueName(testInfo, 'Corrigido')
+    const date = path === 'transactions' ? '2030-04-17' : '2001-02-17'
+    const dropped = new Set<string>()
+    // The first POST and the first PUT are applied, but the connection goes down before the answer.
+    await page.route(new RegExp(`/v1/${path}(/[^/?]+)?$`), async (route) => {
+      const method = route.request().method()
+      if (!['POST', 'PUT'].includes(method) || dropped.has(method)) return route.fallback()
+      dropped.add(method)
+      await route.fetch()
+      await page.context().setOffline(true)
+      await route.abort()
+    })
+    await page.goto(screen)
+    await page.getByRole('button', { name: button }).click()
+    const dialog = page.getByRole('dialog')
+    const amounts = async () => (await named(request, name, date)).map((r) => r.amount)
+    await saveForm(page, { name, date, amount: '100,00', category })
+    await expect(dialog.getByText(NO_ANSWER)).toBeVisible()
+    expect(await amounts()).toEqual([100])
+
+    await page.context().setOffline(false)
+    await saveForm(page, { name, amount: '120,00' })
+    await expect(dialog.getByText(NO_ANSWER)).toBeVisible()
+    expect(await amounts()).toEqual([120])
+
+    await page.context().setOffline(false)
+    await saveForm(page, { name, amount: '130,00' })
+    await expect(dialog).toHaveCount(0)
+    expect(await amounts()).toEqual([130])
+  })
+
+  test(`${path}: a form reopened after a lost answer still changes the record it saved`, async ({ page, request }, testInfo) => {
+    const category = path === 'transactions' ? (await createCategory(request, uniqueName(testInfo, 'Cat reabre'))).name : undefined
+    const name = uniqueName(testInfo, 'Reaberto')
+    const date = path === 'transactions' ? '2030-04-19' : '2001-02-19'
+    const dropped = new Set<string>()
+    // The first POST is applied and the first PUT never arrives. Neither gets an answer.
+    await page.route(new RegExp(`/v1/${path}(/[^/?]+)?$`), async (route) => {
+      const method = route.request().method()
+      if (!['POST', 'PUT'].includes(method) || dropped.has(method)) return route.fallback()
+      dropped.add(method)
+      if (method === 'POST') {
+        await route.fetch()
+        await page.context().setOffline(true)
+      }
+      await route.abort()
+    })
+    await page.goto(screen)
+    // Hides the record, so the person cannot tell it was saved.
+    await page.getByRole('button', { name: path === 'transactions' ? 'Despesas' : 'Concluídos', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    const open = () => page.getByRole('button', { name: button }).click()
+    const amounts = async () => (await named(request, name, date)).map((r) => r.amount)
+    await open()
+    await saveForm(page, { name, date, amount: '100,00', category })
+    await expect(dialog.getByText(NO_ANSWER)).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    await open()
+    await saveForm(page, { name, date, amount: '100,00', category })
+    await expect(dialog.getByText(NO_ANSWER)).toBeVisible()
+    await page.context().setOffline(false)
+    await saveForm(page, { name, amount: '120,00' })
+    await expect(dialog.getByText(NO_ANSWER)).toBeVisible()
+    expect(await amounts()).toEqual([100])
+    await page.keyboard.press('Escape')
+
+    await open()
+    await saveForm(page, { name, date, amount: '120,00', category })
+    await expect(dialog).toHaveCount(0)
+    expect(await amounts()).toEqual([120])
+  })
+
+  test(`${path}: data corrected after a save that never arrived is created once`, async ({ page, request }, testInfo) => {
+    const category = path === 'transactions' ? (await createCategory(request, uniqueName(testInfo, 'Cat chega'))).name : undefined
+    const name = uniqueName(testInfo, 'Não chegou')
+    const date = path === 'transactions' ? '2030-04-18' : '2001-02-18'
+    let first = true
+    await page.route(new RegExp(`/v1/${path}$`), async (route) => {
+      if (route.request().method() !== 'POST' || !first) return route.fallback()
+      first = false
+      await route.abort()
+    })
+    await page.goto(screen)
+    await page.getByRole('button', { name: button }).click()
+    const dialog = page.getByRole('dialog')
+    await saveForm(page, { name, date, amount: '100,00', category })
+    await expect(dialog.getByText(NO_ANSWER)).toBeVisible()
+    await saveForm(page, { name, amount: '120,00' })
+    await expect(dialog).toHaveCount(0)
+    expect((await named(request, name, date)).map((r) => r.amount)).toEqual([120])
   })
 
   test(`${path}: an edit whose answer is lost is recognized, and one that never arrived is not`, async ({ page, request }, testInfo) => {
@@ -248,6 +345,41 @@ for (const { path, screen, button, day, named } of [
   })
 }
 
+test('a transaction deleted elsewhere before its correction is created again', async ({ page, request }, testInfo) => {
+  const category = await createCategory(request, uniqueName(testInfo, 'Cat sumiu'))
+  const name = uniqueName(testInfo, 'Sumiu')
+  const day = '2030-04-20'
+  const dropped = new Set<string>()
+  await page.route(/\/v1\/transactions(\/[^/?]+)?$/, async (route) => {
+    const method = route.request().method()
+    if (!['POST', 'PUT'].includes(method) || dropped.has(method)) return route.fallback()
+    dropped.add(method)
+    if (method === 'POST') {
+      await route.fetch()
+      await page.context().setOffline(true)
+    }
+    await route.abort()
+  })
+  await page.goto('/transacoes')
+  await page.getByRole('button', { name: '+ Nova transação' }).click()
+  const dialog = page.getByRole('dialog')
+  await saveForm(page, { name, date: day, amount: '100,00', category: category.name })
+  await expect(dialog.getByText(NO_ANSWER)).toBeVisible()
+  await page.context().setOffline(false)
+  await saveForm(page, { name, amount: '120,00' })
+  await expect(dialog.getByText(NO_ANSWER)).toBeVisible()
+  const [{ id }] = await transactionsNamed(request, name, day)
+  await request.delete(`${E2E_API_URL}/v1/transactions/${id}`, { headers: AUTH })
+
+  const refused = page.waitForResponse((r) => r.request().method() === 'PUT' && r.status() === 404)
+  await dialog.getByRole('button', { name: 'Salvar' }).click()
+  await refused
+  await expect(dialog.getByRole('button', { name: 'Salvar' })).toBeEnabled()
+  await dialog.getByRole('button', { name: 'Salvar' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect((await transactionsNamed(request, name, day)).map((t) => t.amount)).toEqual([120])
+})
+
 test('a service saved behind a gateway error closes the form', async ({ page, request }, testInfo) => {
   const name = uniqueName(testInfo, 'Gateway')
   await page.route(/\/v1\/services$/, async (route) => {
@@ -257,9 +389,9 @@ test('a service saved behind a gateway error closes the form', async ({ page, re
   })
   await page.goto('/servicos')
   await page.getByRole('button', { name: '+ Novo serviço' }).click()
-  await saveForm(page, { name, date: '2030-04-15', amount: '100,00' })
+  await saveForm(page, { name, date: '2001-02-15', amount: '100,00' })
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  expect(await servicesNamed(request, name, '2030-04-15')).toHaveLength(1)
+  expect(await servicesNamed(request, name, '2001-02-15')).toHaveLength(1)
 })
 
 test('a transaction already deleted elsewhere leaves the list', async ({ page, request }, testInfo) => {
@@ -325,8 +457,9 @@ test('Enter in a field saves the transaction and the service', async ({ page, re
 
   await page.goto('/servicos')
   await page.getByRole('button', { name: '+ Novo serviço' }).click()
-  await dialog.getByLabel('Nome').fill(uniqueName(testInfo, 'Enter'))
-  await dialog.getByLabel('Data').fill('2030-04-12')
+  const name = uniqueName(testInfo, 'Enter')
+  await dialog.getByLabel('Nome').fill(name)
+  await dialog.getByLabel('Data').fill('2001-02-12')
   // In the notes, Enter is a new line.
   await dialog.getByLabel('Anotações').fill('linha 1')
   await dialog.getByLabel('Anotações').press('Enter')
@@ -335,18 +468,21 @@ test('Enter in a field saves the transaction and the service', async ({ page, re
   await dialog.getByLabel('Valor', { exact: true }).fill('100,00')
   await dialog.getByLabel('Valor', { exact: true }).press('Enter')
   await expect(page.getByText('Serviço criado com sucesso!')).toBeVisible()
+  expect(await servicesNamed(request, name, '2001-02-12')).toHaveLength(1)
 })
 
-test('saving a service hidden by the filters says why it is not on the list', async ({ page }, testInfo) => {
+test('saving a service hidden by the filters says why it is not on the list', async ({ page, request }, testInfo) => {
+  const name = uniqueName(testInfo, 'Filtrado')
   await page.goto('/servicos')
   await page.getByRole('button', { name: 'Concluídos', exact: true }).click()
   await page.getByRole('button', { name: '+ Novo serviço' }).click()
   const dialog = page.getByRole('dialog')
-  await dialog.getByLabel('Nome').fill(uniqueName(testInfo, 'Filtrado'))
-  await dialog.getByLabel('Data').fill('2030-04-13')
+  await dialog.getByLabel('Nome').fill(name)
+  await dialog.getByLabel('Data').fill('2001-02-13')
   await dialog.getByLabel('Valor', { exact: true }).fill('100,00')
   await dialog.getByRole('button', { name: 'Salvar' }).click()
   await expect(page.getByText('Serviço criado com sucesso! Ele não aparece na lista por causa dos filtros.')).toBeVisible()
+  expect(await servicesNamed(request, name, '2001-02-13')).toHaveLength(1)
 })
 
 test('a long link in the notes does not push the buttons of a service off the screen', async ({ page, request }, testInfo) => {

@@ -65,10 +65,10 @@ export function TransactionsPage() {
   ]
 
   /** What was on the list when the form was opened (see `useCreateTransaction`). */
-  const [listed, setListed] = useState<ReadonlySet<string | undefined>>(new Set())
+  const [listed, setListed] = useState<ReadonlySet<string>>(new Set())
 
   const openCreateModal = () => {
-    setListed(new Set(transactions.map((tx) => tx.id)))
+    setListed(new Set(transactions.flatMap((tx) => tx.id ?? [])))
     setEditingId(null)
     setFormError(null)
     setFormData({

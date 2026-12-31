@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { servicesApi } from '../api/services'
-import { createdWithin, createOnce, saveOrFind } from '../lib/apiError'
+import { createdWithin, createOnce, saveOrFind, type Creation } from '../lib/apiError'
 import type { DateRange } from '../lib/period'
 import type { ServiceDto, ServiceRequest, ServiceStatus } from '../types/service'
 
@@ -32,41 +32,34 @@ function useServiceMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult
   })
 }
 
-interface Creation {
-  data: ServiceRequest
-  /** Ids on the list when the form was opened: an equal record the person could already see is another one. */
-  listed: ReadonlySet<string>
-}
-
 const isSame = (saved: ServiceDto, data: ServiceRequest) =>
   (Object.keys(data) as (keyof ServiceRequest)[]).every((key) => saved[key] === data[key])
 
-async function findCreated({ data, listed }: Creation, elapsed: () => number): Promise<ServiceDto | undefined> {
+async function findCreated({ data, listed }: Creation<ServiceRequest>, elapsed: () => number): Promise<ServiceDto | undefined> {
   const { data: page, metadata } = (await servicesApi.getPage({ from: data.date, to: data.date, limit: 100 })).data
   const isNew = createdWithin(elapsed(), metadata.timestamp)
   return page.items.find((s) => isNew(s) && isSame(s, data) && !listed.has(s.id))
 }
 
-export const useCreateService = () =>
-  useServiceMutation((creation: Creation) =>
-    createOnce(
-      'services',
-      creation.data,
-      () => servicesApi.create(creation.data).then((r) => r.data.data),
-      (elapsed) => findCreated(creation, elapsed),
-    ),
+const updateService = (id: string, data: ServiceRequest) =>
+  saveOrFind<ServiceDto>(
+    () => servicesApi.update(id, data).then((r) => r.data.data),
+    async () => {
+      const current = (await servicesApi.getById(id)).data.data
+      return isSame(current, data) ? current : undefined
+    },
   )
 
+const createService = createOnce<ServiceRequest, ServiceDto>({
+  create: (data) => servicesApi.create(data).then((r) => r.data.data),
+  update: updateService,
+  find: findCreated,
+})
+
+export const useCreateService = () => useServiceMutation(createService)
+
 export const useUpdateService = () =>
-  useServiceMutation(({ id, data }: { id: string; data: ServiceRequest }) =>
-    saveOrFind(
-      () => servicesApi.update(id, data).then((r) => r.data.data),
-      async () => {
-        const current = (await servicesApi.getById(id)).data.data
-        return isSame(current, data) ? current : undefined
-      },
-    ),
-  )
+  useServiceMutation(({ id, data }: { id: string; data: ServiceRequest }) => updateService(id, data))
 
 export const useCompleteService = () =>
   useServiceMutation((id: string) => servicesApi.complete(id).then((r) => r.data.data))
