@@ -65,7 +65,6 @@ Two tsconfig files via project references:
 - **Bypass de auth (só e2e):** `src/lib/authBypass.ts`. Ativo só com `import.meta.env.DEV && VITE_AUTH_BYPASS === 'true'`. A sessão vem de `localStorage['ordin.e2e.session']` (sem chave = deslogado); `getAccessToken` manda um token fixo; `signOut`/`updateName` mexem só nessa chave.
   - **Nunca em produção:** `vite.config.ts` aborta `vite build` com a flag ligada, e `pnpm test:bypass-guard` verifica isso e que o bundle de produção não contém o código do bypass.
 - **Escrever um spec:** importe `test`/`expect` de `./fixtures`. Começa logado (fixture `signedIn`); para deslogado, `test.use({ signedIn: false })`. Use `uniqueName(testInfo, 'Prefixo')` para dados (mobile e desktop rodam em paralelo no mesmo usuário) e `createCategoryViaApi` para setup. Seletores por papel/label/texto pt-BR; botões só com ícone precisam de `aria-label`.
-- **Bug conhecido:** no mobile o sheet de categoria (`zIndex: 30`) fica sob a `BottomNav` (`z-index: 50`) e cobre "Salvar"; os specs de categoria estão em `test.fixme` no mobile até corrigir.
 - **Smoke com login real (opcional):** com os servidores de dev de pé (5173 + API 3000 com Neon), salve a sessão logando **à mão** na janela que abrir:
   ```bash
   pnpm exec playwright codegen --save-storage=e2e/.auth/real-user.json http://localhost:5173/login

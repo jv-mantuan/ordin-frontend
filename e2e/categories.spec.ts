@@ -1,9 +1,5 @@
 import { expect, test, uniqueName } from './fixtures'
 
-// Known bug: on mobile the category sheet (zIndex 30, src/pages/Categories/index.tsx) sits under
-// BottomNav (z-index 50), which covers "Salvar". Remove this once the sheet is above the nav.
-test.fixme(({ isMobile }) => isMobile, 'category sheet is covered by BottomNav on mobile')
-
 test('create, rename and delete a category', async ({ page }, testInfo) => {
   const name = uniqueName(testInfo, 'Cat')
   const renamed = uniqueName(testInfo, 'Cat renomeada')

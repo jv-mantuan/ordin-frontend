@@ -172,7 +172,8 @@ export function CategoriesPage() {
             alignItems: isMobile ? "flex-end" : "center",
             justifyContent: "center",
             padding: isMobile ? "0" : "24px",
-            zIndex: 30,
+            // Above BottomNav (z-index 50), which would otherwise cover the sheet's buttons on mobile.
+            zIndex: 100,
           }}
         >
           <div
