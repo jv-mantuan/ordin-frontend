@@ -14,8 +14,6 @@ import { TransactionTable } from '../../components/shared/TransactionTable'
 import { radius, spacing } from '../../theme'
 import { useTheme } from '../../context/ThemeContext'
 
-const SEGMENT_COLORS = ['#5aab72', '#2f6b47', '#8fd39d', '#1f4730', '#6fbf83', '#b4e6bf']
-
 /** Short explanations behind each "i". Keep in sync with the summary computed by the API. */
 const INFO = {
   income: 'Soma de tudo que entrou neste mês.',
@@ -98,7 +96,7 @@ export function DashboardPage() {
     const donutSegments: DonutSegment[] = (s?.expenseByCategory ?? []).map(({ categoryName, total }, i) => ({
       label: categoryName,
       value: total,
-      color: SEGMENT_COLORS[i % SEGMENT_COLORS.length],
+      color: colors.chartCategories[i] ?? colors.textMuted,
     }))
     return {
       totalIncome: s?.income ?? 0,
@@ -107,7 +105,7 @@ export function DashboardPage() {
       donutSegments,
       days,
     }
-  }, [summary.data])
+  }, [summary.data, colors])
 
   const [contentRef, contentWidth] = useElementWidth<HTMLDivElement>()
   // Three cards do not fit in one line: income and expense share it, and the balance closes the sum below.

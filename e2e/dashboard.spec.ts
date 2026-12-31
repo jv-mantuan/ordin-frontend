@@ -60,6 +60,42 @@ test('the donut is drawn when all expenses are in one category', async ({ page }
   expect(box.width).toBeGreaterThan(60)
 })
 
+test('each category of the donut has its own color, the same as in the legend', async ({ page }, testInfo) => {
+  const names = ['Cartão', 'Financiamento', 'Moradia', 'Pix', 'Impostos', 'Transporte', 'Alimentação', 'Saúde', 'Compras', 'Mercado', 'Lazer', 'Viagem', 'Pets', 'Outros']
+  const expenseByCategory = names.map((categoryName, i) => ({ categoryId: `c${i}`, categoryName, total: 1500 - i * 100 }))
+  const expense = expenseByCategory.reduce((sum, { total }) => sum + total, 0)
+  await page.route('**/v1/transactions/summary?**', (route) =>
+    route.fulfill({
+      json: {
+        data: { income: 0, expense, balance: -expense, expenseByCategory, expenseByDay: [{ day: '2026-11-14', total: expense }], incomeByDay: [] },
+        metadata: { requestId: 'x', timestamp: '' },
+      },
+    }),
+  )
+  await page.goto('/')
+  const segments = page.locator('svg path[data-donut-segment]')
+  await expect(segments).toHaveCount(names.length)
+  const colorsOf = async () => {
+    const ring = await segments.evaluateAll((paths) => paths.map((el) => getComputedStyle(el).fill))
+    const legend = await Promise.all(names.map((name) =>
+      page.getByTitle(name, { exact: true }).evaluate((el) => getComputedStyle(el.previousElementSibling!).backgroundColor)))
+    expect(legend).toEqual(ring)
+    return ring
+  }
+
+  const dark = await colorsOf()
+  expect(new Set(dark.slice(0, 12)).size).toBe(12)
+  // From the 13th on there is no other color to tell apart: neutral, never one already in use.
+  expect(dark[12]).toBe(dark[13])
+  expect(dark.slice(0, 12)).not.toContain(dark[12])
+  if (process.env.SHOTS) await page.locator('svg:has(path[data-donut-segment])').locator('xpath=../../..').screenshot({ path: `${process.env.SHOTS}/donut-${testInfo.project.name}-dark.png` })
+
+  await page.getByRole('button', { name: 'Ativar tema claro' }).click()
+  await expect.poll(async () => (await colorsOf())[0]).not.toBe(dark[0])
+  expect(new Set((await colorsOf()).slice(0, 12)).size).toBe(12)
+  if (process.env.SHOTS) await page.locator('svg:has(path[data-donut-segment])').locator('xpath=../../..').screenshot({ path: `${process.env.SHOTS}/donut-${testInfo.project.name}-light.png` })
+})
+
 test('a transaction on the 1st counts in its own month and day', async ({ page, request }, testInfo) => {
   const category = await createCategoryViaApi(request, uniqueName(testInfo, 'Cat dia 1'))
   const name = uniqueName(testInfo, 'Dia primeiro')

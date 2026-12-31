@@ -198,6 +198,7 @@ IBM Plex Sans em tudo, títulos incluídos. A hierarquia vem de tamanho e peso.
 - Ocupam a largura disponível, sem largura fixa.
 - O eixo usa valores redondos e poucos rótulos. Se as datas não couberem, mostre uma a cada duas ou três.
 - Receita e despesa usam `chartIncome` e `chartExpense`, na mesma escala e com a receita sempre à esquerda. Os dois tons têm claridade diferente, para quem não distingue verde de vermelho. Não os troque por `income` e `expense`.
+- Fatias por categoria usam `chartCategories`, na ordem, da maior para a menor. São 12 cores, e as seguidas na lista se distinguem também para daltônicos. Não as repita: da 13ª em diante, use `textMuted`. O nome e o valor ficam sempre na legenda.
 - Em telas de toque, o valor fica em cima da barra. Se não couberem todos, aparece só o do dia tocado. O toque vale na coluna inteira. No computador, uma caixa mostra os valores somente com o mouse sobre as barras do dia (uma área única cobre as duas, com no mínimo 24 px de altura): à direita do cursor, ou à esquerda se for sair do gráfico.
 - Sem dados, troque os gráficos por **um** cartão curto que diz por que não há gráfico. Não os esconda sem explicar.
 
