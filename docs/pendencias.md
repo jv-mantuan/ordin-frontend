@@ -26,7 +26,7 @@ Esquecer um deles não abre acesso indevido (a API barra), mas deixa a tela fora
 
 **Registrado em:** 2026-12-31
 
-No desktop e no tablet, cada permissão é uma coluna de largura fixa. No celular, cada uma é uma linha dentro de cada usuário, então a lista fica longa.
+Quando há espaço, cada permissão é uma coluna. Com menos de 600 px de lista, cada uma é uma linha dentro de cada usuário, então a lista fica longa.
 
 **Solução:** lista só com as pessoas, abrindo as permissões ao selecionar uma. Se houver perfis, o seletor de perfil entra aqui.
 

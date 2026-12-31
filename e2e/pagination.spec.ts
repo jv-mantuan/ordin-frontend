@@ -68,6 +68,31 @@ test('Transações loads the next page on scroll', async ({ page, request }, tes
   await expect(mine).toHaveCount(COUNT)
 })
 
+test('Transações keeps the period when the next page loads', async ({ page, request }, testInfo) => {
+  const prefix = uniqueName(testInfo, 'TxPer')
+  // One year per project: the mobile and desktop runs share the user, and this test needs the last page.
+  const year = testInfo.project.name.startsWith('mobile') ? '2017' : '2018'
+  const res = await request.post(`${E2E_API_URL}/v1/categories`, { headers: AUTH, data: { name: prefix } })
+  const categoryId = (await res.json()).data.id
+  const row = (name: string, date: string) => ({ name: `${prefix} ${name}`, amount: 1, type: 1, date: `${date}T00:00:00Z`, categoryId })
+  await seed(request, '/v1/transactions', [
+    ...Array.from({ length: COUNT }, (_, i) => row(String(i), `${year}-05-31`)),
+    row('fora', `${year}-04-30`),
+  ])
+
+  await page.goto('/transacoes')
+  await page.getByLabel('Período').selectOption({ label: 'Personalizado' })
+  await page.getByLabel('De', { exact: true }).fill(`${year}-05-01`)
+  await page.getByLabel('Até', { exact: true }).fill(`${year}-05-31`)
+
+  const mine = page.getByText(new RegExp(`^${prefix} \\d+$`))
+  await expect(page.getByRole('button', { name: 'Carregar mais' })).toBeVisible()
+  await scrollToEnd(page, async () => (await mine.count()) === COUNT)
+  await expect(mine).toHaveCount(COUNT)
+  await expect(page.getByRole('button', { name: 'Carregar mais' })).toHaveCount(0)
+  await expect(page.getByText(`${prefix} fora`, { exact: true })).toHaveCount(0)
+})
+
 test('metric cards come from the summary, not from the loaded page (Review Focus #5)', async ({ page }) => {
   await page.route('**/v1/services/summary?**', (route) =>
     route.fulfill({
@@ -131,7 +156,7 @@ test.describe('review fixes', () => {
     await page.goto('/transacoes')
     await page.getByRole('button', { name: '+ Nova transação' }).click()
     await page.getByLabel('Descrição').fill(`${prefix} antiga`)
-    await page.getByLabel('Valor').fill('10')
+    await page.getByLabel('Valor').fill('10,00')
     await page.getByLabel('Tipo').selectOption({ label: 'Despesa' })
     await page.getByLabel('Data').fill('2001-01-01')
     await page.getByLabel('Categoria').selectOption({ label: category.name })

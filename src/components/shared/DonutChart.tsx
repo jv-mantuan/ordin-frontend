@@ -1,4 +1,6 @@
+import { radius } from '../../theme'
 import { useTheme } from '../../context/ThemeContext'
+import { CardTitle } from './CardTitle'
 
 export interface DonutSegment {
   label: string
@@ -8,6 +10,8 @@ export interface DonutSegment {
 
 interface DonutChartProps {
   segments: DonutSegment[]
+  /** Short explanation behind the "i" next to the title. */
+  info?: string
 }
 
 function polar(cx: number, cy: number, r: number, angleDeg: number): [number, number] {
@@ -39,11 +43,11 @@ function segmentPath(
 }
 
 function formatLegendValue(value: number): string {
-  if (value >= 1000) return `R$${(value / 1000).toFixed(1)}k`
-  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value)
+  const compact = value >= 1000 ? ({ notation: 'compact', maximumFractionDigits: 1 } as const) : {}
+  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', ...compact }).format(value)
 }
 
-export function DonutChart({ segments }: DonutChartProps) {
+export function DonutChart({ segments, info }: DonutChartProps) {
   const { colors } = useTheme()
   const total = segments.reduce((s, d) => s + d.value, 0)
   const cx = 114, cy = 114, outerR = 88, innerR = 58
@@ -55,32 +59,30 @@ export function DonutChart({ segments }: DonutChartProps) {
   }, [])
 
   const totalFormatted = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(total)
+  // Keeps long totals inside the hole of the ring (about 104 units wide).
+  const totalSize = Math.min(20, 104 / (totalFormatted.length * 0.56))
 
   return (
     <div style={{
+      position: 'relative',
       background: colors.bgCard,
       border: `1px solid ${colors.cardBorder}`,
       boxShadow: colors.cardShadow,
-      borderRadius: '14px',
-      padding: '22px 24px',
-      minWidth: '220px',
+      borderRadius: radius.lg,
+      padding: '20px',
+      minWidth: 0,
       height: '100%',
       display: 'flex',
       flexDirection: 'column',
     }}>
-      <div style={{ fontSize: '16px', fontWeight: 600, color: colors.textPrimary, marginBottom: '20px' }}>
-        Despesas por Categoria
+      <div style={{ marginBottom: '20px' }}>
+        <CardTitle title="Despesas por Categoria" info={info} />
       </div>
 
-      {segments.length === 0 ? (
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', minHeight: '228px', opacity: 0.8 }}>
-          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke={colors.border} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"></path><path d="M22 12A10 10 0 0 0 12 2v10z"></path></svg>
-          <div style={{ fontSize: '13px', color: colors.textMuted, maxWidth: '200px', textAlign: 'center', lineHeight: 1.5 }}>Sem despesas com categorias lançadas neste período.</div>
-        </div>
-      ) : (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flex: 1 }}>
-          <div style={{ flexShrink: 0, width: '64%', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-            <svg width={228} height={228} viewBox="0 0 228 228">
+        {/* The legend drops below the ring when both do not fit side by side. */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: '16px 24px', flex: 1 }}>
+          <div style={{ flex: '0 1 184px' }}>
+            <svg viewBox="24 24 180 180" style={{ display: 'block', width: '100%' }}>
               {paths.map((seg, i) => (
                 <path
                   data-donut-segment
@@ -92,18 +94,19 @@ export function DonutChart({ segments }: DonutChartProps) {
                 />
               ))}
               <text x={cx} y={cy - 12} textAnchor="middle" fontSize="14" fill={colors.textSecondary}>Total</text>
-              <text x={cx} y={cy + 20} textAnchor="middle" fontSize="20" fontWeight="700" fill={colors.textPrimary}>
+              <text x={cx} y={cy + 20} textAnchor="middle" fontSize={totalSize} fontWeight="700" fill={colors.textPrimary}>
                 {totalFormatted}
               </text>
             </svg>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', flex: 1, minWidth: 0, justifyContent: 'center' }}>
-            {segments.map((seg) => (
-              <div key={seg.label} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', flex: '1 1 184px', maxWidth: '420px', minWidth: 0 }}>
+            {/* By position: names are not ids. */}
+            {segments.map((seg, i) => (
+              <div key={i} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
                   <div style={{ width: '11px', height: '11px', borderRadius: '50%', background: seg.color, flexShrink: 0 }} />
-                  <span style={{ fontSize: '13px', color: colors.textSecondary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{seg.label}</span>
+                  <span title={seg.label} style={{ fontSize: '13px', color: colors.textSecondary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{seg.label}</span>
                 </div>
                 <span style={{ fontSize: '14px', color: colors.textPrimary, fontWeight: 600, flexShrink: 0 }}>
                   {formatLegendValue(seg.value)}
@@ -112,7 +115,6 @@ export function DonutChart({ segments }: DonutChartProps) {
             ))}
           </div>
         </div>
-      )}
     </div>
   )
 }

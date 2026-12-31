@@ -33,14 +33,20 @@ export default defineConfig({
     {
       name: 'mobile',
       // A project-level testIgnore replaces the top-level one, so real-auth is repeated here.
-      testIgnore: [/real-auth[\\/]/, /pagination\.spec\.ts/],
+      testIgnore: [/real-auth[\\/]/, /pagination\.spec\.ts/, /responsive\.spec\.ts/],
       use: MOBILE,
     },
     {
       name: 'desktop',
       // A project-level testIgnore replaces the top-level one, so real-auth is repeated here.
-      testIgnore: [/real-auth[\\/]/, /pagination\.spec\.ts/],
+      testIgnore: [/real-auth[\\/]/, /pagination\.spec\.ts/, /responsive\.spec\.ts/],
       use: DESKTOP,
+    },
+    {
+      // Sets its own window sizes and mocks the API, so it runs once and touches no data.
+      name: 'responsive',
+      testMatch: /responsive\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'] },
     },
     {
       name: 'mobile-pagination',
@@ -63,7 +69,8 @@ export default defineConfig({
       reuseExistingServer: !process.env.CI,
     },
     {
-      command: 'pnpm exec vite --port 5391 --strictPort',
+      // --bypass-lock: Vite refuses a second server in the same project, and `pnpm dev` may be open.
+      command: 'pnpm exec vite --port 5391 --strictPort --bypass-lock',
       url: E2E_WEB_URL,
       timeout: 60_000,
       // Starts in ~1 s; never reuse a stray server that may lack the bypass env.

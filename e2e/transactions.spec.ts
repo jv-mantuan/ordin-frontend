@@ -1,4 +1,4 @@
-import { createCategoryViaApi, expect, test, uniqueName } from './fixtures'
+import { answerConfirm, createCategoryViaApi, expect, test, uniqueName } from './fixtures'
 
 test('the new transaction form suggests the local date late at night', async ({ page }) => {
   // 23:30 in São Paulo: in UTC it is already the 15th.
@@ -37,9 +37,120 @@ test('create, edit and delete a transaction', async ({ page, request }, testInfo
   await expect(page.getByText(edited, { exact: true })).toBeVisible()
   await expect(page.getByText(description, { exact: true })).toHaveCount(0)
 
-  // Delete (confirmed with window.confirm)
-  page.once('dialog', (dialog) => void dialog.accept())
+  // Delete
   await page.getByRole('button', { name: `Excluir ${edited}` }).click()
+  await answerConfirm(page, 'Excluir')
   await expect(page.getByText('Transação removida com sucesso!')).toBeVisible()
   await expect(page.getByText(edited, { exact: true })).toHaveCount(0)
+})
+
+test('the amount field writes the currency while typing, from the cents', async ({ page, context }, testInfo) => {
+  await page.goto('/transacoes')
+  await page.getByRole('button', { name: '+ Nova transação' }).click()
+  const amount = page.getByLabel('Valor')
+  await amount.pressSequentially('123456')
+  await expect(amount).toHaveValue(/^R\$\s1\.234,56$/)
+  await amount.press('Backspace')
+  await expect(amount).toHaveValue(/^R\$\s123,45$/)
+  for (let i = 0; i < 5; i++) await amount.press('Backspace')
+  await expect(amount).toHaveValue('')
+  await amount.pressSequentially('abc')
+  await expect(amount).toHaveValue('')
+
+  // A pasted number keeps its meaning.
+  test.skip(testInfo.project.name !== 'desktop', 'clipboard on desktop only')
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.evaluate(() => navigator.clipboard.writeText('1234'))
+  await amount.press('ControlOrMeta+v')
+  await expect(amount).toHaveValue(/^R\$\s1\.234,00$/)
+  await page.evaluate(() => navigator.clipboard.writeText('50 reais'))
+  await amount.press('ControlOrMeta+v')
+  await expect(amount).toHaveValue(/^R\$\s50,00$/)
+  await page.evaluate(() => navigator.clipboard.writeText('R$ ,75'))
+  await amount.press('ControlOrMeta+v')
+  await expect(amount).toHaveValue(/^R\$\s0,75$/)
+  await page.evaluate(() => navigator.clipboard.writeText('50 reais'))
+  await amount.press('ControlOrMeta+v')
+  // Not clearly one amount: the field stays as it was.
+  for (const text of ['-70', '-,70', '.500', '10 e 20', 'abc']) {
+    await page.evaluate((t) => navigator.clipboard.writeText(t), text)
+    await amount.press('ControlOrMeta+v')
+    await expect(amount).toHaveValue(/^R\$\s50,00$/)
+  }
+})
+
+test('a long description is explained, and saving twice in a row creates one transaction', async ({ page, request }, testInfo) => {
+  const category = await createCategoryViaApi(request, uniqueName(testInfo, 'Cat dupla'))
+  let posts = 0
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/v1/transactions')) posts++ })
+  await page.goto('/transacoes')
+  await page.getByRole('button', { name: '+ Nova transação' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Descrição').fill('a'.repeat(201))
+  await dialog.getByLabel('Valor').fill('10,00')
+  await dialog.getByLabel('Categoria').selectOption({ label: category.name })
+  await dialog.getByRole('button', { name: 'Salvar' }).click()
+  await expect(dialog.getByText('Descrição muito longa (máx. 200 caracteres)')).toBeVisible()
+
+  await dialog.getByLabel('Descrição').fill(uniqueName(testInfo, 'Dupla'))
+  // Both presses land before React can redraw the button as disabled.
+  await dialog.getByRole('button', { name: 'Salvar' }).evaluate((el: HTMLButtonElement) => { el.click(); el.click() })
+  await expect(dialog).toHaveCount(0)
+  expect(posts).toBe(1)
+})
+
+test('a refused save is explained even when an equal transaction exists', async ({ page, request }, testInfo) => {
+  const category = await createCategoryViaApi(request, uniqueName(testInfo, 'Cat igual'))
+  const name = uniqueName(testInfo, 'Igual')
+  let refuse = false
+  await page.route(/\/v1\/transactions$/, (route) =>
+    refuse && route.request().method() === 'POST' ? route.fulfill({ status: 429, json: { message: 'Limite de teste' } }) : route.fallback())
+  await page.goto('/transacoes')
+  const dialog = page.getByRole('dialog')
+  const fill = async () => {
+    await page.getByRole('button', { name: '+ Nova transação' }).click()
+    await dialog.getByLabel('Descrição').fill(name)
+    await dialog.getByLabel('Valor').fill('10,00')
+    await dialog.getByLabel('Categoria').selectOption({ label: category.name })
+  }
+  await fill()
+  await dialog.getByRole('button', { name: 'Salvar' }).click()
+  await expect(dialog).toHaveCount(0)
+
+  refuse = true
+  await fill()
+  await dialog.getByRole('button', { name: 'Salvar' }).click()
+  await expect(dialog.getByText('Limite de teste')).toBeVisible()
+
+  // A year with two digits is year 26, not 2026.
+  await dialog.getByLabel('Data').fill('0026-11-01')
+  await dialog.getByRole('button', { name: 'Salvar' }).click()
+  await expect(dialog.getByText('Digite o ano com 4 dígitos.')).toBeVisible()
+})
+
+test('a save whose answer is lost is recognized, but not mistaken for an equal one', async ({ page, request }, testInfo) => {
+  const category = await createCategoryViaApi(request, uniqueName(testInfo, 'Cat perdida'))
+  const name = uniqueName(testInfo, 'Perdida')
+  let reachesApi = true
+  await page.route(/\/v1\/transactions$/, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    if (reachesApi) await route.fetch()
+    await route.abort()
+  })
+  await page.goto('/transacoes')
+  const dialog = page.getByRole('dialog')
+  const save = async () => {
+    await page.getByRole('button', { name: '+ Nova transação' }).click()
+    await dialog.getByLabel('Descrição').fill(name)
+    await dialog.getByLabel('Valor').fill('10,00')
+    await dialog.getByLabel('Categoria').selectOption({ label: category.name })
+    await dialog.getByRole('button', { name: 'Salvar' }).click()
+  }
+  await save()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByText(name).first()).toBeVisible()
+
+  reachesApi = false
+  await save()
+  await expect(dialog.getByText('Erro inesperado')).toBeVisible()
 })

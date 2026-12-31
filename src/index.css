@@ -15,7 +15,8 @@ html, body, #root {
 }
 
 body {
-  background: #0a1410;
+  /* ThemeProvider keeps the page background, native controls and focus ring in step with the theme. */
+  background: var(--page-bg, #0a1410);
   color: #e2ede4;
   /* IBM Plex Sans everywhere, titles included (the owner prefers it to a serif). Loaded in index.html. */
   font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -58,15 +59,13 @@ input, textarea, select {
 }
 
 /* Animations */
-@keyframes slideUp {
-  from {
-    opacity: 0;
-    transform: translateY(24px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+/* Bottom sheet (FormDialog on phones) */
+@keyframes sheetUp {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+.ui-sheet {
+  animation: sheetUp 0.25s ease-out;
 }
 
 @keyframes fadeContent {
@@ -82,4 +81,46 @@ input, textarea, select {
 
 .animate-fade {
   animation: fadeContent 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Every focusable control shows where the keyboard is. */
+:focus-visible {
+  outline: 2px solid var(--focus-ring, #5aab72);
+  outline-offset: 2px;
+}
+
+/* States shared by every button (Button, IconButton, FilterPills…). */
+.ui-btn {
+  transition: transform 0.1s ease, opacity 0.15s ease;
+}
+.ui-btn:hover:not(:disabled) { opacity: 0.85; }
+.ui-btn:active:not(:disabled) { transform: scale(0.97); }
+.ui-btn:disabled { opacity: 0.55; }
+.ui-btn[aria-busy='true']:disabled { opacity: 0.75; }
+
+/* Page buttons on phones: full width, one per line, below the title. */
+.page-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+/* Below 16px, iOS zooms the page when a field gets focus. Beats the inline size on purpose. */
+@media (pointer: coarse) {
+  input, select, textarea { font-size: 16px !important; }
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade, .ui-sheet { animation: none; }
+  .ui-btn { transition: none; }
 }

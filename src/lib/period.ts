@@ -27,6 +27,18 @@ export const PERIOD_OPTIONS: { value: PeriodPreset; label: string }[] = [
 export const REVERSED_PERIOD_MESSAGE = 'A data inicial precisa ser antes da final.'
 
 /**
+ * A date field reports every year typed on the way to 2026: 0002, 0020, 0202. Those are not a choice yet.
+ * The upper limit leaves room for the exclusive end of the transactions API, one day later.
+ */
+export const MIN_DATE = '1900-01-01'
+export const MAX_DATE = '9999-12-30'
+export const UNFINISHED_DATE_MESSAGE = 'Digite o ano com 4 dígitos.'
+/** The length check matters: "20266-01-01" sorts before MAX_DATE as text. */
+export const isFullDate = (day: string) => day.length === 10 && day >= MIN_DATE && day <= MAX_DATE
+export const hasUnfinishedDate = ({ preset, from, to }: Period) =>
+  preset === 'custom' && [from, to].some((day) => day !== '' && !isFullDate(day))
+
+/**
  * The range to send for a period, in the browser's local calendar. Returns null when the custom
  * period is reversed (not applied; the UI explains why).
  */

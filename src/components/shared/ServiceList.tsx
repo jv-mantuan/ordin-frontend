@@ -1,6 +1,7 @@
 import { radius } from '../../theme'
 import { useTheme, type ThemeColors } from '../../context/ThemeContext'
 import { useBreakpoint } from '../../hooks/useBreakpoint'
+import { useElementWidth } from '../../hooks/useElementWidth'
 import { formatBRL } from '../../lib/money'
 import { formatDateBR } from '../../lib/date'
 import type { ServiceDto, ServiceStatus } from '../../types/service'
@@ -35,22 +36,26 @@ const STATUS_LABEL: Record<ServiceStatus, string> = {
   cancelled: 'Cancelado',
 }
 
+/** Below this the columns and the row buttons do not fit, so each service becomes a card. */
+const TABLE_MIN_WIDTH = 1040
+
 const receivableOf = (s: ServiceDto) => Math.max(s.amount - s.receivedAmount, 0)
 
 export function ServiceList({ services, today, isLoading, emptyText, ...rest }: ServiceListProps) {
   const { colors } = useTheme()
-  const { isMobile } = useBreakpoint()
+  const [ref, width] = useElementWidth<HTMLDivElement>()
 
   if (isLoading) return <Message colors={colors}>Carregando serviços…</Message>
   if (services.length === 0) return <Message colors={colors}>{emptyText}</Message>
 
-  return isMobile ? (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+  const list = width < TABLE_MIN_WIDTH ? (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 340px), 1fr))', gap: '12px' }}>
       {services.map((s) => <ServiceCard key={s.id} s={s} today={today} {...rest} />)}
     </div>
   ) : (
     <ServiceTable services={services} today={today} {...rest} />
   )
+  return <div ref={ref}>{list}</div>
 }
 
 function Message({ colors, children }: { colors: ThemeColors; children: React.ReactNode }) {
@@ -77,6 +82,7 @@ function ServiceCard({ s, today, ...actions }: RowProps) {
       aria-busy={actions.busy?.id === s.id}
       style={{
         background: colors.bgCard, border: `1px solid ${colors.cardBorder}`, boxShadow: colors.cardShadow, borderRadius: radius.lg,
+        display: 'flex', flexDirection: 'column', minWidth: 0,
         padding: '16px', opacity: actions.busy?.id === s.id ? 0.6 : muted ? 0.72 : 1, transition: 'opacity 0.2s ease',
       }}
     >
@@ -99,7 +105,8 @@ function ServiceCard({ s, today, ...actions }: RowProps) {
 
       {s.notes && <Notes text={s.notes} colors={colors} />}
 
-      <div style={{ display: 'flex', gap: '8px', marginTop: '14px' }}>
+      {/* At the bottom, so the buttons of cards on the same row line up. */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: 'auto', paddingTop: '14px' }}>
         <RowActions s={s} {...actions} big />
       </div>
     </article>
@@ -109,7 +116,7 @@ function ServiceCard({ s, today, ...actions }: RowProps) {
 function Amount({ label, value, colors, strong }: { label: string; value: number; colors: ThemeColors; strong?: boolean }) {
   return (
     <div style={{ minWidth: 0 }}>
-      <dt style={{ fontSize: '12px', color: colors.textMuted }}>{label}</dt>
+      <dt style={{ fontSize: '12px', color: colors.textSecondary }}>{label}</dt>
       <dd style={{
         margin: '2px 0 0', fontSize: '14px', fontVariantNumeric: 'tabular-nums',
         fontWeight: strong ? 600 : 500, color: strong ? colors.accentGreenBright : colors.textPrimary,
@@ -124,23 +131,22 @@ function Amount({ label, value, colors, strong }: { label: string; value: number
 function ServiceTable({ services, today, ...actions }: Omit<ServiceListProps, 'isLoading' | 'emptyText'>) {
   const { colors } = useTheme()
   const th: React.CSSProperties = {
-    textAlign: 'left', fontSize: '12px', fontWeight: 500, color: colors.textMuted,
-    padding: '12px 14px', borderBottom: `1px solid ${colors.border}`, whiteSpace: 'nowrap',
+    textAlign: 'left', fontSize: '12px', fontWeight: 500, color: colors.textSecondary,
+    padding: '12px 10px', borderBottom: `1px solid ${colors.border}`, whiteSpace: 'nowrap',
   }
   const num: React.CSSProperties = { ...th, textAlign: 'right' }
 
   return (
-    <div style={{ background: colors.bgCard, border: `1px solid ${colors.cardBorder}`, boxShadow: colors.cardShadow, borderRadius: radius.lg, overflowX: 'auto' }}>
-      <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '860px' }}>
+    <div style={{ background: colors.bgCard, border: `1px solid ${colors.cardBorder}`, boxShadow: colors.cardShadow, borderRadius: radius.lg, overflow: 'hidden' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse' }}>
         <thead>
           <tr>
             <th style={th}>Serviço</th>
-            <th style={th}>Data</th>
+            <th style={th}>Data e status</th>
             <th style={num}>Valor</th>
             <th style={num}>Recebido</th>
             <th style={num}>A receber</th>
             <th style={num}>Gastos</th>
-            <th style={th}>Status</th>
             <th style={{ ...th, textAlign: 'right' }}>
               <span style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>Ações</span>
             </th>
@@ -159,7 +165,7 @@ function ServiceTable({ services, today, ...actions }: Omit<ServiceListProps, 'i
 function ServiceRow({ s, today, ...actions }: RowProps) {
   const { colors } = useTheme()
   const td: React.CSSProperties = {
-    padding: '14px', borderBottom: `1px solid ${colors.borderSubtle}`, fontSize: '14px',
+    padding: '14px 10px', borderBottom: `1px solid ${colors.borderSubtle}`, fontSize: '14px',
     color: colors.textPrimary, verticalAlign: 'top',
   }
   const num: React.CSSProperties = { ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }
@@ -172,12 +178,15 @@ function ServiceRow({ s, today, ...actions }: RowProps) {
       aria-busy={actions.busy?.id === s.id}
       style={{ opacity: actions.busy?.id === s.id ? 0.6 : s.status === 'cancelled' ? 0.68 : 1, transition: 'opacity 0.2s ease' }}
     >
-      <td style={{ ...td, minWidth: '180px', maxWidth: '280px' }}>
+      <td style={{ ...td, minWidth: '170px', overflowWrap: 'anywhere' }}>
         <div style={{ fontWeight: 600, overflowWrap: 'break-word' }}>{s.name}</div>
         {s.clientName && <Detail label="Cliente" colors={colors}>{s.clientName}</Detail>}
         {s.notes && <Notes text={s.notes} colors={colors} />}
       </td>
-      <td style={{ ...td, whiteSpace: 'nowrap' }}><DateLine s={s} today={today} /></td>
+      <td style={{ ...td, whiteSpace: 'nowrap' }}>
+        <DateLine s={s} today={today} />
+        <div style={{ marginTop: '6px' }}><StatusBadge status={s.status} /></div>
+      </td>
       <td style={num}>{formatBRL(s.amount)}</td>
       <td style={num}>{formatBRL(s.receivedAmount)}</td>
       <td style={{
@@ -188,7 +197,6 @@ function ServiceRow({ s, today, ...actions }: RowProps) {
         {formatBRL(receivable)}
       </td>
       <td style={num}>{formatBRL(s.expenses)}</td>
-      <td style={td}><StatusBadge status={s.status} /></td>
       <td style={{ ...td, textAlign: 'right' }}>
         <div style={{ display: 'inline-flex', gap: '6px', justifyContent: 'flex-end' }}>
           <RowActions s={s} {...actions} />
@@ -268,13 +276,11 @@ function StatusBadge({ status }: { status: ServiceStatus }) {
 
 function RowActions({ s, onEdit, onComplete, onCancel, onReopen, busy: busyRow, big }: Omit<RowProps, 'today'> & { big?: boolean }) {
   const { colors } = useTheme()
-  const { isTablet } = useBreakpoint()
+  const { isTouch } = useBreakpoint()
   const busy = busyRow?.id === s.id
   const running = (action: RowAction) => busy && busyRow?.action === action
-  // Touch screens (phones and tablets) get 44px targets.
-  const touch = big || isTablet
   const base: React.CSSProperties = {
-    minHeight: touch ? '44px' : '36px',
+    minHeight: isTouch ? '44px' : '36px',
     padding: big ? '0 14px' : '0 12px',
     flex: big ? 1 : undefined,
     borderRadius: radius.md,
@@ -302,22 +308,22 @@ function RowActions({ s, onEdit, onComplete, onCancel, onReopen, busy: busyRow, 
   return (
     <>
       {s.status === 'scheduled' && (
-        <button type="button" className="svc-btn" style={primary} disabled={busy} aria-busy={running('complete')} aria-label={`Concluir ${s.name}`} onClick={() => onComplete(s)}>
+        <button type="button" className="ui-btn" style={primary} disabled={busy} aria-busy={running('complete')} aria-label={`Concluir ${s.name}`} onClick={() => onComplete(s)}>
           {running('complete') ? <><Spinner />Concluindo…</> : 'Concluir'}
         </button>
       )}
       {s.status !== 'scheduled' && (
-        <button type="button" className="svc-btn" style={base} disabled={busy} aria-busy={running('reopen')} aria-label={`Reabrir ${s.name}`} onClick={() => onReopen(s)}>
+        <button type="button" className="ui-btn" style={base} disabled={busy} aria-busy={running('reopen')} aria-label={`Reabrir ${s.name}`} onClick={() => onReopen(s)}>
           {running('reopen') ? <><Spinner />Reabrindo…</> : 'Reabrir'}
         </button>
       )}
-      <button type="button" className="svc-btn" style={base} disabled={busy} aria-label={`Editar ${s.name}`} onClick={() => onEdit(s)}>
+      <button type="button" className="ui-btn" style={base} disabled={busy} aria-label={`Editar ${s.name}`} onClick={() => onEdit(s)}>
         Editar
       </button>
       {s.status !== 'cancelled' && (
         <button
           type="button"
-          className="svc-btn"
+          className="ui-btn"
           style={{ ...base, color: colors.expense }}
           disabled={busy}
           aria-busy={running('cancel')}

@@ -1,15 +1,19 @@
 import type { TransactionWithCategoryNameDto } from '../../types/transaction'
 import { radius } from '../../theme'
 import { useTheme } from '../../context/ThemeContext'
-import { useBreakpoint } from '../../hooks/useBreakpoint'
+import { useElementWidth } from '../../hooks/useElementWidth'
+import { EditDeleteActions } from './EditDeleteActions'
 
 interface TransactionTableProps {
   transactions: TransactionWithCategoryNameDto[]
   isLoading?: boolean
-  compact?: boolean
+  emptyTitle?: string
   onEdit?: (transaction: TransactionWithCategoryNameDto) => void
   onDelete?: (id: string) => void
 }
+
+/** Below this the columns do not fit and each transaction becomes a two-line item. */
+const TABLE_MIN_WIDTH = 820
 
 function formatCurrency(value: number) {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value)
@@ -18,26 +22,10 @@ function formatDate(dateValue: string | Date) {
   return new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC' }).format(new Date(dateValue))
 }
 
-export function TransactionTable({ transactions, isLoading, compact, onEdit, onDelete }: TransactionTableProps) {
+export function TransactionTable({ transactions, isLoading, emptyTitle = 'Nenhuma transação neste período', onEdit, onDelete }: TransactionTableProps) {
   const { colors } = useTheme()
-  const { isMobile } = useBreakpoint()
-
-  const cellStyle: React.CSSProperties = {
-    padding: compact ? '12px 16px' : '12px 16px',
-    fontSize: compact ? '14px' : '14px',
-    color: colors.textSecondary,
-    borderBottom: `1px solid ${colors.border}`,
-    whiteSpace: 'nowrap',
-  }
-  const headStyle: React.CSSProperties = {
-    ...cellStyle,
-    color: colors.textMuted,
-    fontWeight: 500,
-    fontSize: compact ? '13px' : '13px',
-    textTransform: 'uppercase' as const,
-    letterSpacing: '0.05em',
-    textAlign: 'left',
-  }
+  const [ref, width] = useElementWidth<HTMLDivElement>()
+  const hasActions = !!(onEdit || onDelete)
 
   if (isLoading) {
     return (
@@ -49,223 +37,107 @@ export function TransactionTable({ transactions, isLoading, compact, onEdit, onD
     )
   }
 
-  /* ── Mobile: card list ── */
-  if (isMobile) {
-    if (transactions.length === 0) {
-      return (
-        <div style={{ padding: '40px 20px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px', background: colors.bgCard, borderRadius: radius.lg, border: `1px dashed ${colors.border}` }}>
-          <div style={{ width: '48px', height: '48px', borderRadius: '50%', background: colors.bgCardElevated, display: 'flex', alignItems: 'center', justifyContent: 'center', color: colors.textMuted }}>
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
-          </div>
-          <div>
-            <div style={{ fontSize: '15px', fontWeight: 600, color: colors.textPrimary, marginBottom: '6px' }}>Tudo limpo por aqui</div>
-            <div style={{ fontSize: '13px', color: colors.textSecondary, maxWidth: '240px', margin: '0 auto', lineHeight: 1.5 }}>
-              Você não tem registros neste mês. Adicione uma transação para começar a acompanhar.
-            </div>
+  if (transactions.length === 0) {
+    return (
+      <div style={{ padding: '48px 20px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px' }}>
+        <div style={{ width: '48px', height: '48px', borderRadius: '50%', background: colors.bgCardElevated, display: 'flex', alignItems: 'center', justifyContent: 'center', color: colors.textSecondary }}>
+          <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+        </div>
+        <div>
+          <div style={{ fontSize: '15px', fontWeight: 600, color: colors.textPrimary, marginBottom: '6px' }}>{emptyTitle}</div>
+          <div style={{ fontSize: '13px', color: colors.textSecondary, maxWidth: '280px', margin: '0 auto', lineHeight: 1.5 }}>
+            Para lançar uma, use o botão <b>+ Nova transação</b>.
           </div>
         </div>
-      )
-    }
+      </div>
+    )
+  }
+
+  const actions = (tx: TransactionWithCategoryNameDto) => (
+    <EditDeleteActions
+      name={tx.name}
+      onEdit={onEdit && (() => onEdit(tx))}
+      onDelete={onDelete && (() => { if (tx.id) onDelete(tx.id) })}
+    />
+  )
+  const amount = (tx: TransactionWithCategoryNameDto) => `${tx.type === 1 ? '- ' : '+ '}${formatCurrency(tx.amount)}`
+  const tone = (tx: TransactionWithCategoryNameDto) => (tx.type === 0 ? colors.income : colors.expense)
+  const pill: React.CSSProperties = {
+    display: 'inline-block', maxWidth: '100%', padding: '2px 9px', borderRadius: radius.full, fontSize: '12px',
+    whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', verticalAlign: 'middle',
+  }
+  const category = (tx: TransactionWithCategoryNameDto) => (
+    <span title={tx.categoryName ?? undefined} style={{ ...pill, background: colors.bgCardElevated, border: `1px solid ${colors.border}`, color: colors.textSecondary }}>
+      {tx.categoryName ?? '—'}
+    </span>
+  )
+  const type = (tx: TransactionWithCategoryNameDto) => (
+    <span style={{ ...pill, color: tone(tx), background: tx.type === 0 ? colors.incomeSubtle : colors.expenseSubtle, fontWeight: 500 }}>
+      {tx.type === 0 ? 'Receita' : 'Despesa'}
+    </span>
+  )
+
+  /* ── Narrow: name and amount on the first line, details and actions on the second ── */
+  if (width < TABLE_MIN_WIDTH) {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column' }}>
+      <div ref={ref}>
         {transactions.map((tx, i) => (
-          <div
-            key={tx.id ?? i}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '14px 16px',
-              borderBottom: `1px solid ${colors.border}`,
-              gap: '12px',
-            }}
-          >
-            {/* Left: info */}
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{
-                fontSize: '14px',
-                fontWeight: 500,
-                color: colors.textPrimary,
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                marginBottom: '4px',
-              }}>
-                {tx.name}
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <span style={{
-                  background: colors.bgCardElevated,
-                  border: `1px solid ${colors.border}`,
-                  borderRadius: radius.full,
-                  padding: '2px 8px',
-                  fontSize: '11px',
-                  color: colors.textSecondary,
-                }}>
-                  {tx.categoryName ?? '—'}
-                </span>
-                <span style={{ fontSize: '11px', color: colors.textMuted }}>
-                  {formatDate(tx.date)}
-                </span>
-              </div>
+          <div key={tx.id ?? i} style={{ padding: hasActions ? '12px 6px 4px 16px' : '12px 16px', borderTop: i > 0 ? `1px solid ${colors.border}` : 'none' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', paddingRight: hasActions ? '10px' : 0 }}>
+              <div style={{ minWidth: 0, fontSize: '14px', fontWeight: 500, color: colors.textPrimary, overflowWrap: 'anywhere' }}>{tx.name}</div>
+              <div style={{ flexShrink: 0, fontSize: '14px', fontWeight: 600, color: tone(tx), fontVariantNumeric: 'tabular-nums' }}>{amount(tx)}</div>
             </div>
-            {/* Right: amount + badge */}
-            <div style={{ textAlign: 'right', flexShrink: 0 }}>
-              <div style={{
-                fontSize: '14px',
-                fontWeight: 700,
-                color: tx.type === 0 ? colors.income : colors.expense,
-                marginBottom: '4px',
-              }}>
-                {tx.type === 1 ? '- ' : '+ '}{formatCurrency(tx.amount)}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginTop: hasActions ? 0 : '6px' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 8px', minWidth: 0 }}>
+                {category(tx)}
+                {type(tx)}
+                <span style={{ fontSize: '12px', color: colors.textSecondary }}>{formatDate(tx.date)}</span>
               </div>
-              <span style={{
-                color: tx.type === 0 ? colors.income : colors.expense,
-                background: tx.type === 0 ? colors.incomeSubtle : colors.expenseSubtle,
-                borderRadius: radius.full,
-                padding: '2px 8px',
-                fontSize: '11px',
-                fontWeight: 500,
-              }}>
-                {tx.type === 0 ? 'Receita' : 'Despesa'}
-              </span>
+              {hasActions && actions(tx)}
             </div>
-            
-            {/* Actions (if provided) */}
-            {(onEdit || onDelete) && (
-              <div style={{ display: 'flex', gap: '8px', borderLeft: `1px solid ${colors.border}`, paddingLeft: '12px', marginLeft: '12px', alignItems: 'center' }}>
-                <button
-                  onClick={() => onEdit && onEdit(tx)}
-                  aria-label={`Editar ${tx.name}`}
-                  style={{ background: 'transparent', border: 'none', color: colors.textSecondary, cursor: 'pointer', display: 'flex', alignItems: 'center' }}
-                >
-                  <EditIcon />
-                </button>
-                <button
-                  onClick={() => onDelete && tx.id && onDelete(tx.id)}
-                  aria-label={`Excluir ${tx.name}`}
-                  style={{ background: 'transparent', border: 'none', color: colors.expense, cursor: 'pointer', display: 'flex', alignItems: 'center' }}
-                >
-                  <TrashIcon />
-                </button>
-              </div>
-            )}
           </div>
         ))}
       </div>
     )
   }
 
-  /* ── Desktop/Tablet: traditional table ── */
+  /* ── Table ── */
+  const cell: React.CSSProperties = {
+    padding: hasActions ? '8px 16px' : '12px 16px',
+    fontSize: '14px',
+    color: colors.textSecondary,
+    borderBottom: `1px solid ${colors.border}`,
+    whiteSpace: 'nowrap',
+  }
+  const head: React.CSSProperties = { ...cell, padding: '12px 16px', fontWeight: 500, fontSize: '12px', textAlign: 'left' }
+
   return (
-    <div style={{ overflowX: 'auto' }}>
+    <div ref={ref}>
       <table style={{ width: '100%', borderCollapse: 'collapse' }}>
         <thead>
           <tr>
-            <th style={headStyle}>Categoria</th>
-            <th style={headStyle}>Descrição</th>
-            <th style={headStyle}>Tipo</th>
-            <th style={headStyle}>Data</th>
-            <th style={{ ...headStyle, textAlign: 'right' }}>Valor</th>
-            {(onEdit || onDelete) && <th style={headStyle}></th>}
+            <th style={head}>Categoria</th>
+            <th style={head}>Descrição</th>
+            <th style={head}>Tipo</th>
+            <th style={head}>Data</th>
+            <th style={{ ...head, textAlign: 'right' }}>Valor</th>
+            {hasActions && <th style={head}><span className="visually-hidden">Ações</span></th>}
           </tr>
         </thead>
         <tbody>
-          {transactions.length === 0 && (
-            <tr>
-              <td colSpan={5} style={{ padding: '64px 24px', textAlign: 'center' }}>
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px' }}>
-                  <div style={{ width: '48px', height: '48px', borderRadius: '50%', background: colors.bgCardElevated, display: 'flex', alignItems: 'center', justifyContent: 'center', color: colors.textMuted }}>
-                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '15px', fontWeight: 600, color: colors.textPrimary, marginBottom: '6px' }}>Você ainda não tem transações</div>
-                    <div style={{ fontSize: '13px', color: colors.textSecondary, maxWidth: '280px', margin: '0 auto', lineHeight: 1.5 }}>
-                      Não encontramos nenhum registro para este período. Cadastre sua primeira transação no botão <b>+ Nova transação</b>.
-                    </div>
-                  </div>
-                </div>
-              </td>
-            </tr>
-          )}
           {transactions.map((tx, i) => (
-            <tr key={tx.id ?? i} style={{ cursor: 'default' }}>
-              <td style={cellStyle}>
-                <span style={{
-                  background: colors.bgCardElevated,
-                  border: `1px solid ${colors.border}`,
-                  borderRadius: radius.full,
-                  padding: '3px 9px',
-                  fontSize: '12px',
-                  color: colors.textSecondary,
-                }}>
-                  {tx.categoryName ?? '—'}
-                </span>
-              </td>
-              <td style={{ ...cellStyle, color: colors.textPrimary, fontWeight: 450 }}>{tx.name}</td>
-              <td style={cellStyle}>
-                <span style={{
-                  color: tx.type === 0 ? colors.income : colors.expense,
-                  background: tx.type === 0 ? colors.incomeSubtle : colors.expenseSubtle,
-                  borderRadius: radius.full,
-                  padding: '3px 9px',
-                  fontSize: '12px',
-                  fontWeight: 500,
-                }}>
-                  {tx.type === 0 ? 'Receita' : 'Despesa'}
-                </span>
-              </td>
-              <td style={cellStyle}>{formatDate(tx.date)}</td>
-              <td style={{
-                ...cellStyle,
-                textAlign: 'right',
-                color: tx.type === 0 ? colors.income : colors.expense,
-                fontWeight: 600,
-              }}>
-                {tx.type === 1 ? '- ' : '+ '}
-                {formatCurrency(tx.amount)}
-              </td>
-              {(onEdit || onDelete) && (
-                <td style={{ ...cellStyle, textAlign: 'right' }}>
-                  <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
-                    <button
-                      onClick={() => onEdit && onEdit(tx)}
-                  aria-label={`Editar ${tx.name}`}
-                      style={{ background: 'transparent', border: 'none', color: colors.textSecondary, cursor: 'pointer', display: 'flex', alignItems: 'center' }}
-                    >
-                      <EditIcon />
-                    </button>
-                    <button
-                      onClick={() => onDelete && tx.id && onDelete(tx.id)}
-                  aria-label={`Excluir ${tx.name}`}
-                      style={{ background: 'transparent', border: 'none', color: colors.expense, cursor: 'pointer', display: 'flex', alignItems: 'center' }}
-                    >
-                      <TrashIcon />
-                    </button>
-                  </div>
-                </td>
-              )}
+            <tr key={tx.id ?? i}>
+              <td style={{ ...cell, maxWidth: '210px' }}>{category(tx)}</td>
+              {/* Takes the leftover width and wraps, so the amount and the actions always fit. */}
+              <td style={{ ...cell, width: '100%', minWidth: '160px', whiteSpace: 'normal', overflowWrap: 'anywhere', color: colors.textPrimary, fontWeight: 500 }}>{tx.name}</td>
+              <td style={cell}>{type(tx)}</td>
+              <td style={cell}>{formatDate(tx.date)}</td>
+              <td style={{ ...cell, textAlign: 'right', color: tone(tx), fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{amount(tx)}</td>
+              {hasActions && <td style={{ ...cell, paddingLeft: 0 }}>{actions(tx)}</td>}
             </tr>
           ))}
         </tbody>
       </table>
     </div>
   )
-
-  function TrashIcon() {
-    return (
-      <svg width="16" height="16" viewBox="0 0 12 12" fill="none">
-        <path d="M1.5 3h9M4 3V2h4v1M5 5.5v3M7 5.5v3M2.5 3l.5 7h6l.5-7" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    )
-  }
-
-  function EditIcon() {
-    return (
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
-        <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-        <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    )
-  }
 }

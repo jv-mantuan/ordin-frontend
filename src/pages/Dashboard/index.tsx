@@ -2,15 +2,31 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useRecentTransactions, useTransactionsSummary } from '../../hooks/useTransactions'
 import { useBreakpoint } from '../../hooks/useBreakpoint'
-import { TopBar } from '../../components/shared/TopBar'
+import { useElementWidth } from '../../hooks/useElementWidth'
+import { Button } from '../../components/shared/Button'
+import { IconButton } from '../../components/shared/IconButton'
+import { Page } from '../../components/shared/Page'
+import { SplitBar } from '../../components/shared/SplitBar'
 import { StatCard } from '../../components/shared/StatCard'
-import { BarChart, type ExpenseByMonth } from '../../components/shared/BarChart'
+import { BarChart, type DayTotals } from '../../components/shared/BarChart'
 import { DonutChart, type DonutSegment } from '../../components/shared/DonutChart'
 import { TransactionTable } from '../../components/shared/TransactionTable'
 import { radius, spacing } from '../../theme'
 import { useTheme } from '../../context/ThemeContext'
 
 const SEGMENT_COLORS = ['#5aab72', '#2f6b47', '#8fd39d', '#1f4730', '#6fbf83', '#b4e6bf']
+
+/** Short explanations behind each "i". Keep in sync with the summary computed by the API. */
+const INFO = {
+  income: 'Soma de tudo que entrou neste mês.',
+  expense: 'Soma de tudo que saiu neste mês.',
+  balance: 'Receitas menos despesas do mês. Não acumula meses anteriores.',
+  byDay: 'Quanto entrou e saiu em cada dia com lançamento.',
+  byCategory: 'Como as despesas do mês se dividem entre as categorias.',
+}
+
+/** Below this content width the three totals no longer fit side by side. */
+const THREE_CARDS_WIDTH = 580
 
 /** "novembro de 2026" → "Novembro de 2026" (only the first letter, unlike CSS capitalize). */
 function monthTitle(date: Date) {
@@ -22,9 +38,35 @@ function formatCurrency(value: number) {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value)
 }
 
+/** The question behind the balance: how much of what came in is already spent. */
+function SpentShare({ income, expense }: { income: number; expense: number }) {
+  const { colors } = useTheme()
+  const over = expense > income
+  // Rounded down, so it only reads 100% when everything was spent. In whole cents: 29 / 100 * 100 is 28.99…
+  const share = Math.floor((Math.round(expense * 100) * 100) / Math.round(income * 100))
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+      <SplitBar whole={income} parts={[{ value: expense, color: colors.expense }, { value: income - expense, color: colors.pendingFill }]} />
+      <span style={{ fontSize: '13px', color: colors.textSecondary }}>
+        {over ? 'Despesas acima das receitas' : `${share}% das receitas gastas`}
+      </span>
+    </div>
+  )
+}
+
+function ChartNote({ title, text }: { title: string; text: string }) {
+  const { colors } = useTheme()
+  return (
+    <div style={{ background: colors.bgCard, border: `1px solid ${colors.cardBorder}`, boxShadow: colors.cardShadow, borderRadius: radius.lg, padding: '16px 20px' }}>
+      <h2 style={{ fontSize: '16px', fontWeight: 600, color: colors.textPrimary }}>{title}</h2>
+      <p style={{ fontSize: '13px', color: colors.textSecondary, marginTop: '4px' }}>{text}</p>
+    </div>
+  )
+}
+
 export function DashboardPage() {
   const { colors } = useTheme()
-  const { isMobile, isTablet } = useBreakpoint()
+  const { isMobile } = useBreakpoint()
   const navigate = useNavigate()
 
   const [currentDate, setCurrentDate] = useState(() => new Date())
@@ -46,9 +88,13 @@ export function DashboardPage() {
   /** "—" until the summary loads: R$ 0,00 would read as a real total. */
   const money = (value: number) => (summary.data ? formatCurrency(value) : '—')
 
-  const { totalIncome, totalExpense, balance, donutSegments, barChartData } = useMemo(() => {
+  const { totalIncome, totalExpense, balance, donutSegments, days } = useMemo(() => {
     const s = summary.data
-    const barChartData: ExpenseByMonth[] = (s?.expenseByDay ?? []).map(({ day, total }) => ({ day, value: total }))
+    const byDay = new Map<string, DayTotals>()
+    const dayOf = (day: string) => byDay.get(day) ?? byDay.set(day, { day, income: 0, expense: 0 }).get(day)!
+    for (const { day, total } of s?.incomeByDay ?? []) dayOf(day).income = total
+    for (const { day, total } of s?.expenseByDay ?? []) dayOf(day).expense = total
+    const days = [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day))
     const donutSegments: DonutSegment[] = (s?.expenseByCategory ?? []).map(({ categoryName, total }, i) => ({
       label: categoryName,
       value: total,
@@ -59,93 +105,43 @@ export function DashboardPage() {
       totalExpense: s?.expense ?? 0,
       balance: s?.balance ?? 0,
       donutSegments,
-      barChartData,
+      days,
     }
   }, [summary.data])
 
-  const pagePadding = isMobile ? '16px' : isTablet ? '24px' : '30px'
-  const isSmall = isMobile || isTablet
+  const [contentRef, contentWidth] = useElementWidth<HTMLDivElement>()
+  // Three cards do not fit in one line: income and expense share it, and the balance closes the sum below.
+  const compact = contentWidth > 0 && contentWidth < THREE_CARDS_WIDTH
+  const monthName = currentDate.toLocaleString('pt-BR', { month: 'long' })
+  const valueSize = compact ? 22 : isMobile ? 28 : 36
+  // On phones the values grow or shrink together, by the longest of the two that share a line.
+  const longest = Math.max(money(totalIncome).length, money(totalExpense).length)
+  // From tens of millions on, half a phone is too narrow to read the amount in one line.
+  const oneColumn = compact && longest > 16
+  const fitChars = compact ? longest : undefined
+  const cardGap = isMobile ? '14px' : '20px'
 
   return (
-    <div style={{ flex: 1, minHeight: 0, minWidth: 0 }}>
-      <main
-        style={{
-          height: '100%',
-          overflowY: 'auto',
-          overflowX: 'hidden',
-          minWidth: 0,
-        }}
-      >
-        {/* Inner wrapper carries the padding — fixes overflow-y right-padding loss bug */}
+    <Page title="Dashboard" actions={<Button variant="primary" onClick={() => navigate('/transacoes')}>+ Nova transação</Button>}>
+        {/* On phones the month takes the width of the cards, with the arrows at the edges. */}
         <div style={{
-          padding: pagePadding,
-          paddingBottom: isMobile ? '80px' : pagePadding,
-          display: 'flex',
-          flexDirection: 'column',
-          minWidth: 0,
+          display: 'flex', alignItems: 'center', justifyContent: isMobile ? 'space-between' : 'center', gap: '12px',
+          marginBottom: isMobile ? '14px' : '24px',
+          ...(isMobile && { background: colors.bgCard, border: `1px solid ${colors.cardBorder}`, borderRadius: radius.md }),
         }}>
-        <TopBar title="Dashboard">
-          {/* Nova transação button — only in header on desktop */}
-          {!isMobile && (
-            <button
-              onClick={() => navigate('/transacoes')}
-              style={{
-                background: colors.primaryButtonBg,
-                border: `1px solid ${colors.primaryButtonBorder}`,
-                borderRadius: radius.md,
-                color: colors.primaryButtonText,
-                fontSize: '13px',
-                fontWeight: 600,
-                padding: '0 16px',
-                minHeight: '44px',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              + Nova transação
-            </button>
-          )}
-        </TopBar>
-
-        {/* On mobile: full-width action button below the title bar */}
-        {isMobile && (
-          <button
-            onClick={() => navigate('/transacoes')}
-            style={{
-              width: '100%',
-              background: colors.primaryButtonBg,
-              border: `1px solid ${colors.primaryButtonBorder}`,
-              borderRadius: radius.md,
-              color: colors.primaryButtonText,
-              fontSize: '13px',
-              fontWeight: 600,
-              padding: '12px 16px',
-              cursor: 'pointer',
-              minHeight: '44px',
-              marginBottom: '16px',
-              letterSpacing: '0.01em',
-            }}
-          >
-            + Nova transação
-          </button>
-        )}
-
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: isMobile ? '24px' : '32px', gap: '12px' }}>
-          <button onClick={handlePrevMonth} aria-label="Mês anterior" title="Mês anterior" style={{ background: colors.bgCard, border: `1px solid ${colors.border}`, borderRadius: '50%', width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: colors.textSecondary, transition: 'background 0.2s' }}>
+          <IconButton label="Mês anterior" bordered={!isMobile} onClick={handlePrevMonth} style={{ borderRadius: isMobile ? radius.md : radius.full }}>
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
-          </button>
-          
+          </IconButton>
           {/* Fixed min width so the arrows barely move between months; never wraps. */}
-          <div style={{ fontSize: isMobile ? '16px' : '18px', fontWeight: 600, color: colors.textPrimary, minWidth: isMobile ? '160px' : '190px', whiteSpace: 'nowrap', textAlign: 'center', letterSpacing: '-0.01em' }}>
+          <div aria-live="polite" style={{ fontSize: isMobile ? '16px' : '18px', fontWeight: 600, color: colors.textPrimary, minWidth: isMobile ? 0 : '190px', whiteSpace: 'nowrap', textAlign: 'center', letterSpacing: '-0.01em' }}>
             {monthTitle(currentDate)}
           </div>
-          
-          <button onClick={handleNextMonth} aria-label="Próximo mês" title="Próximo mês" style={{ background: colors.bgCard, border: `1px solid ${colors.border}`, borderRadius: '50%', width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: colors.textSecondary, transition: 'background 0.2s' }}>
+          <IconButton label="Próximo mês" bordered={!isMobile} onClick={handleNextMonth} style={{ borderRadius: isMobile ? radius.md : radius.full }}>
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
-          </button>
+          </IconButton>
         </div>
 
-        <div key={currentDate.toISOString()} className="animate-fade" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0 }}>
+        <div key={currentDate.toISOString()} className="animate-fade">
           {(summaryFailed || recentFailed) && (
             <div
               role="alert"
@@ -169,127 +165,53 @@ export function DashboardPage() {
                   ? 'Não foi possível carregar o resumo do mês. Verifique sua conexão.'
                   : 'Não foi possível carregar as últimas transações. Verifique sua conexão.'}
               </span>
-              <button
-                type="button"
-                className="dashboard-retry"
-                onClick={retry}
-                disabled={retrying}
-                aria-busy={retrying}
-                style={{
-                  background: colors.bgCard,
-                  border: `1px solid ${colors.border}`,
-                  borderRadius: radius.md,
-                  color: colors.textPrimary,
-                  fontSize: '13px',
-                  fontWeight: 500,
-                  padding: '0 16px',
-                  minHeight: '44px',
-                  cursor: retrying ? 'default' : 'pointer',
-                }}
-              >
-                {retrying ? 'Carregando…' : 'Tentar de novo'}
-              </button>
-              <style>{`
-                .dashboard-retry:hover:not(:disabled) { opacity: 0.85; }
-                .dashboard-retry:active:not(:disabled) { transform: scale(0.97); }
-                .dashboard-retry:focus-visible { outline: 2px solid ${colors.accentGreenBright}; outline-offset: 2px; }
-              `}</style>
+              <Button onClick={retry} busy={retrying}>{retrying ? 'Carregando…' : 'Tentar de novo'}</Button>
             </div>
           )}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: isSmall ? 'minmax(0, 1fr)' : 'minmax(0, 1.62fr) minmax(390px, 1fr)',
-              gridTemplateRows: isSmall || summaryFailed ? 'auto' : 'auto minmax(450px, auto) auto',
-              gap: isMobile ? '14px' : '22px',
-              alignItems: 'stretch',
-            }}
-          >
-            {/* Stat Cards row */}
-            <div
-              style={{
-                gridColumn: isSmall ? '1' : '1 / -1',
-                display: 'grid',
-                gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'repeat(3, minmax(0, 1fr))',
-                gap: isMobile ? '10px' : '20px',
-              }}
-            >
-              <StatCard
-                label="Receitas"
-                value={money(totalIncome)}
-                accent
-                sub={
-                  <div style={{ display: 'flex', gap: '12px' }}>
-                    {['Jul', 'Ago', 'Set'].map((m) => (
-                      <span key={m} style={{ fontSize: '10px', color: colors.textMuted }}>{m}</span>
-                    ))}
-                  </div>
-                }
-              />
-              <StatCard label="Despesas" value={money(totalExpense)} />
-              <div style={{
-                background: colors.bgCard,
-                border: `1px solid ${colors.cardBorder}`, boxShadow: colors.cardShadow,
-                borderRadius: radius.lg,
-                padding: isMobile ? '18px 20px' : '24px 26px',
-                minWidth: 0,
-              }}>
-                <div>
-                  <div style={{ fontSize: '16px', fontWeight: 600, color: colors.textSecondary, marginBottom: spacing.md }}>Saldo</div>
-                  <div style={{ fontSize: isMobile ? '28px' : '36px', fontWeight: 700, color: colors.textPrimary, letterSpacing: '-0.03em', lineHeight: 1.05 }}>
-                    {money(balance)}
-                  </div>
-                </div>
+          <div ref={contentRef} style={{ display: 'flex', flexDirection: 'column', gap: cardGap }}>
+            <div style={{ position: 'relative', display: 'grid', gridTemplateColumns: `repeat(${oneColumn ? 1 : compact ? 2 : 3}, minmax(0, 1fr))`, gap: compact ? '10px' : cardGap }}>
+              <StatCard label="Receitas" info={INFO.income} value={money(totalIncome)} accent valueSize={valueSize} compact={compact} fitChars={fitChars} />
+              <StatCard label="Despesas" info={INFO.expense} value={money(totalExpense)} valueSize={valueSize} compact={compact} fitChars={fitChars} />
+              <div style={{ gridColumn: compact ? '1 / -1' : undefined, display: 'grid', minWidth: 0 }}>
+                <StatCard
+                  label="Saldo" info={INFO.balance} value={money(balance)} icon={null} valueSize={compact ? 28 : valueSize} compact={compact} inline={compact}
+                  sub={totalIncome > 0 && <SpentShare income={totalIncome} expense={totalExpense} />}
+                />
               </div>
             </div>
 
-            {/* Charts: hidden when the summary failed, or they would claim the month has no expenses. */}
-            {!summaryFailed && <>
-            <div style={{ minHeight: 0, minWidth: 0 }}>
-              <BarChart title={`Despesas por dia - ${currentDate.toLocaleString('pt-BR', { month: 'long' })}`} expensesByDate={barChartData} />
-            </div>
-
-            {/* DonutChart — on mobile it goes below bar chart (grid single col handles this) */}
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: spacing.lg,
-                alignSelf: 'stretch',
-              }}
-            >
-              <DonutChart segments={donutSegments} />
-            </div>
-            </>}
+            {/* A chart with nothing to draw is replaced by a short card that says why. */}
+            {summary.data && days.length === 0 && (
+              <ChartNote title={`Sem lançamentos em ${monthName}`} text="Os gráficos aparecem quando você lançar a primeira transação do mês." />
+            )}
+            {days.length > 0 && (
+              // Side by side while each chart keeps a readable width; stacked otherwise. Same height in a row.
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'stretch', gap: cardGap }}>
+                <div style={{ flex: '1.4 1 min(100%, 440px)', minWidth: 0 }}>
+                  <BarChart title="Receitas e despesas por dia" info={INFO.byDay} days={days} />
+                </div>
+                <div style={{ flex: '1 1 min(100%, 380px)', minWidth: 0 }}>
+                  {donutSegments.length > 0
+                    ? <DonutChart segments={donutSegments} info={INFO.byCategory} />
+                    : <ChartNote title={`Sem despesas em ${monthName}`} text="O gráfico por categoria aparece quando você lançar a primeira despesa do mês." />}
+                </div>
+              </div>
+            )}
 
             {/* Recent transactions */}
             {!recentFailed && <div style={{
-              gridColumn: isSmall ? '1' : '1 / -1',
               background: colors.bgCard,
               border: `1px solid ${colors.cardBorder}`, boxShadow: colors.cardShadow,
               borderRadius: radius.lg,
               overflow: 'hidden',
-              display: 'flex',
-              flexDirection: 'column',
-              alignSelf: 'start',
             }}>
-              <div style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: isMobile ? '14px 16px' : '18px 20px',
-                borderBottom: `1px solid ${colors.border}`,
-              }}>
-                <span style={{ fontSize: isMobile ? '14px' : '16px', fontWeight: 600, color: colors.textPrimary }}>
-                  Últimas Transações
-                </span>
-              </div>
-              <TransactionTable transactions={recent} isLoading={recentQuery.isLoading} compact />
+              <h2 style={{ padding: '16px', borderBottom: `1px solid ${colors.border}`, fontSize: '16px', fontWeight: 600, color: colors.textPrimary }}>
+                Últimas Transações
+              </h2>
+              <TransactionTable transactions={recent} isLoading={recentQuery.isLoading} />
             </div>}
           </div>
         </div>
-        </div>{/* end inner padding wrapper */}
-      </main>
-    </div>
+    </Page>
   )
 }

@@ -3,15 +3,27 @@ import { useTransactionsInfinite, useCreateTransaction, useUpdateTransaction, us
 import { LoadMore } from '../../components/shared/LoadMore'
 import { useCategories } from '../../hooks/useCategories'
 import { useBreakpoint } from '../../hooks/useBreakpoint'
-import { TopBar } from '../../components/shared/TopBar'
+import { useConfirm } from '../../hooks/useConfirm'
+import { useInputStyle } from '../../hooks/useInputStyle'
+import { useSingleRun } from '../../hooks/useSingleRun'
+import { usePeriodFilter } from '../../hooks/usePeriodFilter'
+import { Button } from '../../components/shared/Button'
+import { FilterBar } from '../../components/shared/FilterBar'
+import { FilterPills } from '../../components/shared/FilterPills'
+import { FormDialog } from '../../components/shared/FormDialog'
+import { FormField } from '../../components/shared/FormField'
+import { Page } from '../../components/shared/Page'
+import { PeriodFilter } from '../../components/shared/PeriodFilter'
+import { MoneyInput } from '../../components/shared/MoneyInput'
 import { TransactionTable } from '../../components/shared/TransactionTable'
 import type { TransactionType } from '../../types/transaction'
 import { radius } from '../../theme'
 import { useTheme } from '../../context/ThemeContext'
-import type { ThemeColors } from '../../context/ThemeContext'
 import { transactionSchema } from '../../schemas/transaction.schema'
-import { formatAmountInput, parseAmount } from '../../lib/money'
+import { formatBRL, parseAmount } from '../../lib/money'
 import { todayISO } from '../../lib/date'
+import { MAX_DATE, MIN_DATE } from '../../lib/period'
+import { transactionRange } from '../../lib/month'
 import { transactionsApi } from '../../api/transactions'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'react-toastify'
@@ -21,7 +33,9 @@ type Filter = 'all' | TransactionType
 
 export function TransactionsPage() {
   const { colors } = useTheme()
-  const { isMobile, isTablet } = useBreakpoint()
+  const { isMobile } = useBreakpoint()
+  const inputStyle = useInputStyle()
+  const { confirm, confirmDialog } = useConfirm()
   const [filter, setFilter] = useState<Filter>('all')
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -33,8 +47,9 @@ export function TransactionsPage() {
     date: '',
     categoryId: '',
   })
-  // The type filter is applied by the API; changing it starts a fresh list (new query key).
-  const list = useTransactionsInfinite(filter === 'all' ? {} : { type: filter })
+  const { range, periodProps } = usePeriodFilter()
+  // Both filters are applied by the API; changing one starts a fresh list (new query key).
+  const list = useTransactionsInfinite({ ...(filter !== 'all' && { type: filter }), ...transactionRange(range) })
   const transactions = useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data])
   const isLoading = list.isLoading
   const { fetchNextPage } = list
@@ -72,7 +87,7 @@ export function TransactionsPage() {
     setFormError(null)
     setFormData({
       name: tx.name,
-      amount: formatAmountInput(Number(tx.amount)),
+      amount: formatBRL(Number(tx.amount)),
       type: String(tx.type),
       date: new Date(tx.date).toISOString().split('T')[0], // Extracting YYYY-MM-DD
       categoryId: tx.categoryId || '',
@@ -81,7 +96,14 @@ export function TransactionsPage() {
   }
 
   const handleDelete = async (id: string) => {
-    if (confirm('Tem certeza que deseja remover esta transação?')) {
+    const name = transactions.find((tx) => tx.id === id)?.name ?? ''
+    const yes = await confirm({
+      title: 'Excluir transação?',
+      text: `"${name}" sairá da lista e dos totais. Não é possível desfazer.`,
+      confirmLabel: 'Excluir',
+      danger: true,
+    })
+    if (yes) {
       try {
         await deleteTransaction.mutateAsync(id)
         toast.success('Transação removida com sucesso!')
@@ -98,7 +120,7 @@ export function TransactionsPage() {
     setEditingId(null)
   }
 
-  const handleSaveTransaction = async () => {
+  const handleSaveTransaction = useSingleRun(async () => {
     const parsed = transactionSchema.safeParse({
       name: formData.name.trim(),
       amount: parseAmount(formData.amount),
@@ -119,15 +141,27 @@ export function TransactionsPage() {
         date: new Date(parsed.data.date),
       }
 
+      // A success message for something that is not on the list would look like a failure.
+      const { date } = parsed.data
+      const hidden = (filter !== 'all' && filter !== payload.type) || (!!range.from && date < range.from) || (!!range.to && date > range.to)
+      const note = hidden ? ' Ela não aparece na lista por causa dos filtros.' : ''
+
       if (editingId) {
         await updateTransaction.mutateAsync({ id: editingId, data: payload })
-        toast.success('Transação atualizada com sucesso!')
+        toast.success(`Transação atualizada com sucesso!${note}`)
       } else {
         await createTransaction.mutateAsync(payload)
-        toast.success('Transação criada com sucesso!')
+        toast.success(`Transação criada com sucesso!${note}`)
       }
       closeCreateModal()
     } catch (error) {
+      const { message = 'Não foi possível salvar a transação', status } = (error ?? {}) as { message?: string; status?: number }
+      // The API answered, so nothing was saved. Without an answer (or with one from the gateway) it may have been.
+      if (status !== undefined && status < 502) {
+        setFormError(message)
+        return
+      }
+
       const payloadDate = new Date(parsed.data.date).getTime()
       // Look exactly at the saved instant, not at the latest page: a backdated entry may sit behind
       // hundreds of newer ones.
@@ -135,15 +169,17 @@ export function TransactionsPage() {
 
       try {
         const refreshed = await transactionsApi.getPage({ ...window, limit: 100 }).then((response) => response.data.data.items)
-        const wasCreated = refreshed.some((transaction) => (
-          transaction.name === parsed.data.name
+        // An equal transaction that was already on the list is another one, not this save.
+        const wasSaved = refreshed.some((transaction) => (
+          (editingId ? transaction.id === editingId : !transactions.some((known) => known.id === transaction.id))
+          && transaction.name === parsed.data.name
           && Number(transaction.amount) === parsed.data.amount
           && transaction.type === parsed.data.type
           && transaction.categoryId === parsed.data.categoryId
           && new Date(transaction.date).getTime() === payloadDate
         ))
 
-        if (wasCreated) {
+        if (wasSaved) {
           await queryClient.invalidateQueries({ queryKey: ['transactions'] })
           closeCreateModal()
           return
@@ -152,27 +188,9 @@ export function TransactionsPage() {
         // Keep the original error message when the recovery check also fails.
       }
 
-      const message = typeof error === 'object' && error !== null && 'message' in error
-        ? String(error.message)
-        : 'Não foi possível criar a transação'
       setFormError(message)
     }
-  }
-
-  const pagePadding = isMobile ? '16px' : isTablet ? '20px' : '24px'
-
-  const inputStyle: React.CSSProperties = {
-    width: '100%',
-    boxSizing: 'border-box',
-    background: colors.bgSurface,
-    border: `1px solid ${colors.border}`,
-    borderRadius: radius.md,
-    color: colors.textPrimary,
-    fontSize: '14px',
-    padding: '12px 14px',
-    outline: 'none',
-    minHeight: '44px',
-  }
+  })
 
   const selectStyle: React.CSSProperties = {
     ...inputStyle,
@@ -187,172 +205,62 @@ export function TransactionsPage() {
     backgroundSize: '16px',
   }
 
+  const saving = createTransaction.isPending || updateTransaction.isPending
+  const twoCols: React.CSSProperties = {
+    display: 'grid',
+    gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'repeat(2, minmax(0, 1fr))',
+    columnGap: '12px',
+  }
+
   return (
-    <div style={{ display: 'flex', flex: 1, minHeight: 0, minWidth: 0 }}>
-      <main style={{
-        flex: 1,
-        overflowY: 'auto',
-        overflowX: 'hidden',
-        minWidth: 0,
-      }}>
-        {/* Inner wrapper carries padding — fixes overflow-y right-padding loss bug */}
-        <div 
-          className="animate-fade"
-          style={{
-          padding: pagePadding,
-          paddingBottom: isMobile ? '80px' : pagePadding,
-          minWidth: 0,
-        }}>
-        <TopBar title="Transações">
-          {/* Nova transação button — only in header on desktop */}
-          {!isMobile && (
-            <button
-              onClick={openCreateModal}
-              style={{
-                background: colors.primaryButtonBg,
-                border: `1px solid ${colors.primaryButtonBorder}`,
-                borderRadius: radius.md,
-                color: colors.primaryButtonText,
-                fontSize: '13px',
-                fontWeight: 600,
-                padding: '0 16px',
-                minHeight: '44px',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              + Nova transação
-            </button>
-          )}
-        </TopBar>
+    <>
+      <Page title="Transações" actions={<Button variant="primary" onClick={openCreateModal}>+ Nova transação</Button>}>
+        <FilterBar>
+          <PeriodFilter {...periodProps} />
+          <FilterPills label="Filtrar transações" options={tabs} value={filter} onChange={setFilter} />
+        </FilterBar>
 
-        {/* On mobile: full-width action button below the title bar */}
-        {isMobile && (
-          <button
-            onClick={openCreateModal}
-            style={{
-              width: '100%',
-              background: colors.primaryButtonBg,
-              border: `1px solid ${colors.primaryButtonBorder}`,
-              borderRadius: radius.md,
-              color: colors.primaryButtonText,
-              fontSize: '13px',
-              fontWeight: 600,
-              padding: '12px 16px',
-              cursor: 'pointer',
-              minHeight: '44px',
-              marginBottom: '16px',
-              letterSpacing: '0.01em',
-            }}
-          >
-            + Nova transação
-          </button>
-        )}
-
-        {/* Filter tabs + actions */}
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          marginBottom: '16px',
-          gap: '8px',
-          flexWrap: 'wrap',
-        }}>
-          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-            {tabs.map((tab) => (
-              <button
-                key={tab.value}
-                onClick={() => setFilter(tab.value)}
-                style={{
-                  background: filter === tab.value ? colors.bgActive : colors.bgCard,
-                  border: `1px solid ${filter === tab.value ? colors.accentGreenMuted : colors.border}`,
-                  borderRadius: radius.full,
-                  color: filter === tab.value ? colors.textPrimary : colors.textSecondary,
-                  fontSize: '13px',
-                  fontWeight: filter === tab.value ? 500 : 400,
-                  padding: '0 16px',
-                  cursor: 'pointer',
-                  transition: 'background 0.15s, color 0.15s',
-                  minHeight: '36px',
-                }}
-              >
-                {tab.label}
-              </button>
-            ))}
+        {list.isError && !list.data ? (
+          <div role="alert" style={{ color: colors.expense, fontSize: '14px', padding: '24px 0' }}>
+            Não foi possível carregar as transações. Verifique sua conexão e recarregue a página.
           </div>
-        </div>
-
-        {/* Table */}
-        <div style={{
-          background: colors.bgCard,
-          border: `1px solid ${colors.cardBorder}`, boxShadow: colors.cardShadow,
-          borderRadius: radius.lg,
-          overflow: 'hidden',
-        }}>
-          <TransactionTable
-            transactions={transactions}
-            isLoading={isLoading}
-            onEdit={handleEdit}
-            onDelete={handleDelete}
+        ) : (
+          <div style={{
+            background: colors.bgCard,
+            border: `1px solid ${colors.cardBorder}`, boxShadow: colors.cardShadow,
+            borderRadius: radius.lg,
+            overflow: 'hidden',
+          }}>
+            <TransactionTable
+              transactions={transactions}
+              isLoading={isLoading}
+              emptyTitle={range.from || range.to ? undefined : 'Nenhuma transação encontrada'}
+              onEdit={handleEdit}
+              onDelete={handleDelete}
+            />
+          </div>
+        )}
+        {list.data && (
+          <LoadMore
+            hasNextPage={!!list.hasNextPage}
+            isFetching={list.isFetchingNextPage}
+            hasError={list.isFetchNextPageError}
+            onLoadMore={loadMore}
           />
-        </div>
-        <LoadMore
-          hasNextPage={!!list.hasNextPage}
-          isFetching={list.isFetchingNextPage}
-          hasError={list.isFetchNextPageError}
-          onLoadMore={loadMore}
-        />
-        </div>{/* end inner padding wrapper */}
-      </main>
+        )}
+      </Page>
 
-
-
-      {/* Create transaction modal */}
+      {confirmDialog}
       {isCreateModalOpen && (
-        <div
-          onPointerDown={(e) => { if (e.target === e.currentTarget) closeCreateModal() }}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: colors.scrim,
-            display: 'flex',
-            alignItems: isMobile ? 'flex-end' : 'center',
-            justifyContent: 'center',
-            padding: isMobile ? '0' : '24px',
-            zIndex: 100,
-          }}
+        <FormDialog
+          title={editingId ? 'Editar transação' : 'Nova transação'}
+          maxWidth={460}
+          error={formError}
+          isSaving={saving}
+          onClose={closeCreateModal}
+          onSave={() => void handleSaveTransaction()}
         >
-          <div
-            onClick={(event) => event.stopPropagation()}
-            role="dialog"
-            aria-modal="true"
-            style={{
-              width: '100%',
-              maxWidth: isMobile ? '100%' : '460px',
-              background: colors.dialogBg,
-              backdropFilter: colors.glassBlur,
-              WebkitBackdropFilter: colors.glassBlur,
-              border: `1px solid ${colors.border}`,
-              borderRadius: isMobile ? '16px 16px 0 0' : radius.xl,
-              padding: isMobile ? '20px 16px 0' : '22px',
-              // On mobile the sheet slides up from bottom — adding safe area padding
-              paddingBottom: isMobile ? 'max(24px, calc(env(safe-area-inset-bottom) + 24px))' : '22px',
-              boxShadow: '0 24px 80px rgba(0, 0, 0, 0.32)',
-              animation: isMobile ? 'slideUp 0.25s ease-out' : undefined,
-            }}
-          >
-            {/* Drag handle for mobile sheet */}
-            {isMobile && (
-              <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '14px' }}>
-                <div style={{ width: '36px', height: '4px', borderRadius: '2px', background: colors.border }} />
-              </div>
-            )}
-
-            <div style={{ fontSize: '18px', fontWeight: 600, color: colors.textPrimary, marginBottom: '18px' }}>
-              {editingId ? 'Editar transação' : 'Nova transação'}
-            </div>
-
-            <FormField label="Descrição" colors={colors}>
+            <FormField label="Descrição">
               <input
                 autoFocus
                 value={formData.name}
@@ -365,21 +273,19 @@ export function TransactionsPage() {
               />
             </FormField>
 
-            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: '12px' }}>
-              <FormField label="Valor" colors={colors}>
-                <input
+            <div style={twoCols}>
+              <FormField label="Valor">
+                <MoneyInput
                   value={formData.amount}
-                  onChange={(event) => {
-                    setFormData((current) => ({ ...current, amount: event.target.value }))
+                  onChange={(amount) => {
+                    setFormData((current) => ({ ...current, amount }))
                     if (formError) setFormError(null)
                   }}
-                  placeholder="0,00"
-                  inputMode="decimal"
                   style={inputStyle}
                 />
               </FormField>
 
-              <FormField label="Tipo" colors={colors}>
+              <FormField label="Tipo">
                 <select
                   value={formData.type}
                   onChange={(event) => {
@@ -394,10 +300,12 @@ export function TransactionsPage() {
               </FormField>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: '12px' }}>
-              <FormField label="Data" colors={colors}>
+            <div style={twoCols}>
+              <FormField label="Data">
                 <input
                   type="date"
+                  min={MIN_DATE}
+                  max={MAX_DATE}
                   value={formData.date}
                   onChange={(event) => {
                     setFormData((current) => ({ ...current, date: event.target.value }))
@@ -407,7 +315,7 @@ export function TransactionsPage() {
                 />
               </FormField>
 
-              <FormField label="Categoria" colors={colors}>
+              <FormField label="Categoria">
                 <select
                   value={formData.categoryId}
                   onChange={(event) => {
@@ -425,71 +333,8 @@ export function TransactionsPage() {
                 </select>
               </FormField>
             </div>
-
-            <div style={{ minHeight: '20px', marginTop: '10px', fontSize: '12px', color: colors.expense }}>
-              {formError ?? ''}
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '12px' }}>
-              <button
-                onClick={closeCreateModal}
-                disabled={createTransaction.isPending || updateTransaction.isPending}
-                style={{
-                  background: colors.bgSurface,
-                  border: `1px solid ${colors.border}`,
-                  borderRadius: radius.md,
-                  color: colors.textSecondary,
-                  fontSize: '13px',
-                  fontWeight: 500,
-                  padding: '8px 14px',
-                  cursor: (createTransaction.isPending || updateTransaction.isPending) ? 'default' : 'pointer',
-                  minHeight: '44px',
-                  flex: isMobile ? 1 : undefined,
-                }}
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={() => void handleSaveTransaction()}
-                disabled={createTransaction.isPending || updateTransaction.isPending}
-                style={{
-                  background: colors.primaryButtonBg,
-                  border: `1px solid ${colors.primaryButtonBorder}`,
-                  borderRadius: radius.md,
-                  color: colors.primaryButtonText,
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  padding: '8px 14px',
-                  cursor: (createTransaction.isPending || updateTransaction.isPending) ? 'default' : 'pointer',
-                  opacity: (createTransaction.isPending || updateTransaction.isPending) ? 0.75 : 1,
-                  minHeight: '44px',
-                  flex: isMobile ? 1.5 : undefined,
-                }}
-              >
-                {(createTransaction.isPending || updateTransaction.isPending) ? 'Salvando...' : 'Salvar'}
-              </button>
-            </div>
-          </div>
-        </div>
+        </FormDialog>
       )}
-
-      <style>{`
-        @keyframes slideUp {
-          from { transform: translateY(100%); }
-          to   { transform: translateY(0); }
-        }
-      `}</style>
-    </div>
-  )
-}
-
-function FormField({ label, children, colors }: { label: string; children: React.ReactNode; colors: ThemeColors }) {
-  return (
-    <label style={{ display: 'block', marginBottom: '12px' }}>
-      <span style={{ display: 'block', fontSize: '12px', fontWeight: 500, color: colors.textSecondary, marginBottom: '8px' }}>
-        {label}
-      </span>
-      {children}
-    </label>
+    </>
   )
 }

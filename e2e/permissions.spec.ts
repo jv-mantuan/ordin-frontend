@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { E2E_USER, expect, test } from './fixtures'
+import { answerConfirm, E2E_USER, expect, test } from './fixtures'
 
 const DENIED = 'Você não tem permissão para acessar esta área.'
 const NO_ACCESS = 'Você não tem acesso a esta tela'
@@ -101,11 +101,11 @@ test('master manages the permissions of another user', async ({ page }, testInfo
   await expect(sw('Serviços')).toBeChecked()
 
   // Granting master asks first; declining changes nothing.
-  page.once('dialog', (d) => void d.dismiss())
   await sw('Master').click()
+  await answerConfirm(page, 'Cancelar')
   await expect(sw('Master')).not.toBeChecked()
-  page.once('dialog', (d) => void d.accept())
   await sw('Master').click()
+  await answerConfirm(page, 'Tornar master')
   await expect(sw('Master')).toBeChecked()
   await expect(sw('Básico')).toBeDisabled()
 

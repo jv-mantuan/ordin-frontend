@@ -82,3 +82,25 @@ test.describe('sidebar', () => {
     expect(await aside.evaluate((el) => getComputedStyle(el).transitionProperty)).not.toContain('width')
   })
 })
+
+test.describe('sidebar on a touch laptop or tablet', () => {
+  test.use({ viewport: { width: 1408, height: 780 }, hasTouch: true, isMobile: true })
+
+  test('dragging the edge with a finger follows it from the start', async ({ page }) => {
+    await page.goto('/')
+    const handle = page.getByRole('separator', { name: 'Redimensionar menu' })
+    await expect(handle).toBeVisible()
+    const start = await sidebarWidth(page)
+    expect(await handle.getAttribute('aria-valuenow')).toBe(String(start))
+    const box = (await handle.boundingBox())!
+    const x = box.x + box.width / 2
+    const cdp = await page.context().newCDPSession(page)
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: number) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at === undefined ? [] : [{ x: at, y: 300 }] })
+    await touch('touchStart', x)
+    for (const dx of [10, 20, 30]) await touch('touchMove', x + dx)
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/sidebar-touch.png` })
+    await touch('touchEnd')
+    await expect.poll(() => sidebarWidth(page)).toBeCloseTo(start + 30, 0)
+  })
+})

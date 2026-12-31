@@ -3,14 +3,15 @@ import { toast } from 'react-toastify'
 import { radius } from '../../theme'
 import { useTheme } from '../../context/ThemeContext'
 import { useBreakpoint } from '../../hooks/useBreakpoint'
-import { TopBar } from '../../components/shared/TopBar'
+import { Button } from '../../components/shared/Button'
+import { FilterBar } from '../../components/shared/FilterBar'
+import { FilterPills } from '../../components/shared/FilterPills'
+import { Page } from '../../components/shared/Page'
 import { ServiceSummaryCard } from '../../components/shared/ServiceSummaryCard'
 import { ServiceList, type BusyRow, type RowAction } from '../../components/shared/ServiceList'
-import { Spinner } from '../../components/shared/Spinner'
 import { ServiceFormModal } from '../../components/shared/ServiceFormModal'
 import { LoadMore } from '../../components/shared/LoadMore'
 import { PeriodFilter } from '../../components/shared/PeriodFilter'
-import { periodRange, type DateRange, type Period } from '../../lib/period'
 import {
   useCancelService,
   useCompleteService,
@@ -22,6 +23,8 @@ import {
   useUpdateService,
 } from '../../hooks/useServices'
 import { todayISO } from '../../lib/date'
+import { useConfirm } from '../../hooks/useConfirm'
+import { usePeriodFilter } from '../../hooks/usePeriodFilter'
 import { useToday } from '../../hooks/useToday'
 import type { ServiceDto, ServiceRequest, ServiceStatus } from '../../types/service'
 
@@ -41,19 +44,10 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 export function ServicesPage() {
   const { colors } = useTheme()
-  const { isMobile, isTablet } = useBreakpoint()
-  const isDesktop = !isMobile && !isTablet
+  const { isMobile } = useBreakpoint()
+  const { confirm, confirmDialog } = useConfirm()
   const [filter, setFilter] = useState<Filter>('scheduled')
-  const [period, setPeriod] = useState<Period>({ preset: 'all', from: '', to: '' })
-  // The range sent to the API. A reversed custom range is shown as an error and not applied,
-  // so the list and the metrics keep the last valid period.
-  const [range, setRange] = useState<DateRange>({})
-  const periodInvalid = periodRange(period) === null
-  const changePeriod = (next: Period) => {
-    setPeriod(next)
-    const nextRange = periodRange(next)
-    if (nextRange) setRange(nextRange)
-  }
+  const { range, periodProps } = usePeriodFilter()
   const [modal, setModal] = useState<{ service: ServiceDto | null } | null>(null)
   const [busy, setBusy] = useState<BusyRow | null>(null)
 
@@ -109,7 +103,13 @@ export function ServicesPage() {
       toast.info('Nenhum serviço agendado para hoje.')
       return
     }
-    if (!confirm(`Concluir ${plural(todayCount, 'serviço', 'serviços')} de hoje?`)) return
+    const yes = await confirm({
+      title: 'Concluir serviços de hoje?',
+      text: todayCount === 1 ? 'O serviço agendado para hoje será concluído.' : `Os ${todayCount} serviços agendados para hoje serão concluídos.`,
+      confirmLabel: 'Concluir',
+      cancelLabel: 'Voltar',
+    })
+    if (!yes) return
     try {
       // The date is taken at click time: never trust a "today" captured before midnight.
       const { completed } = await completeByDate.mutateAsync(todayISO())
@@ -120,95 +120,38 @@ export function ServicesPage() {
     }
   }
 
-  const pagePadding = isMobile ? '16px' : isTablet ? '24px' : '30px'
-
-  const newButton = (
-    <button
-      type="button"
-      className="svc-btn"
-      onClick={() => setModal({ service: null })}
-      style={{
-        background: colors.primaryButtonBg,
-        border: `1px solid ${colors.primaryButtonBorder}`,
-        borderRadius: radius.md,
-        color: colors.primaryButtonText,
-        fontSize: '13px',
-        fontWeight: 600,
-        padding: '0 16px',
-        cursor: 'pointer',
-        minHeight: '44px',
-        whiteSpace: 'nowrap',
-        flex: isMobile ? 1 : undefined,
-      }}
-    >
-      + Novo serviço
-    </button>
-  )
-
-  const todayButton = (
-    <button
-      type="button"
-      className="svc-btn"
-      onClick={() => void handleCompleteToday()}
-      disabled={todayCount === 0 || completeByDate.isPending}
-      title={todayCount === 0 ? 'Nenhum serviço agendado para hoje' : undefined}
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: '8px',
-        background: colors.bgCard,
-        border: `1px solid ${todayCount ? colors.accentGreenMuted : colors.border}`,
-        borderRadius: radius.md,
-        color: todayCount ? colors.textPrimary : colors.textMuted,
-        fontSize: '13px',
-        fontWeight: 500,
-        padding: '0 14px',
-        cursor: todayCount === 0 ? 'not-allowed' : completeByDate.isPending ? 'default' : 'pointer',
-        minHeight: '44px',
-        whiteSpace: 'nowrap',
-        flex: isMobile ? 1 : undefined,
-      }}
-    >
-      {completeByDate.isPending ? <><Spinner />Concluindo…</> : 'Concluir serviços de hoje'}
-      <span
-        aria-label={`(${todayCount})`}
-        style={{
-          minWidth: '22px', height: '22px', padding: '0 6px', borderRadius: radius.full,
-          display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-          fontSize: '12px', fontWeight: 600, fontVariantNumeric: 'tabular-nums',
-          background: todayCount ? colors.incomeSubtle : colors.bgCardElevated,
-          color: todayCount ? colors.accentGreenBright : colors.textMuted,
-        }}
+  const actions = (
+    <>
+      <Button variant="primary" onClick={() => setModal({ service: null })} style={{ order: isMobile ? 0 : 1 }}>
+        + Novo serviço
+      </Button>
+      <Button
+        onClick={() => void handleCompleteToday()}
+        disabled={todayCount === 0}
+        busy={completeByDate.isPending}
+        title={todayCount === 0 ? 'Nenhum serviço agendado para hoje' : undefined}
+        style={{ color: todayCount ? colors.textPrimary : colors.textSecondary }}
       >
-        {todayCount}
-      </span>
-    </button>
+        {completeByDate.isPending ? 'Concluindo…' : 'Concluir serviços de hoje'}
+        <span
+          aria-label={`(${todayCount})`}
+          style={{
+            minWidth: '22px', height: '22px', padding: '0 6px', borderRadius: radius.full,
+            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+            fontSize: '12px', fontWeight: 600, fontVariantNumeric: 'tabular-nums',
+            background: todayCount ? colors.incomeSubtle : colors.bgCardElevated,
+            color: todayCount ? colors.accentGreenBright : colors.textSecondary,
+          }}
+        >
+          {todayCount}
+        </span>
+      </Button>
+    </>
   )
 
   return (
-    <div style={{ display: 'flex', flex: 1, minHeight: 0, minWidth: 0 }}>
-      <main style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', minWidth: 0 }}>
-        <div
-          className="animate-fade"
-          style={{ padding: pagePadding, paddingBottom: isMobile ? '80px' : pagePadding, minWidth: 0 }}
-        >
-          <TopBar title="Serviços">
-            {!isMobile && (
-              <div style={{ display: 'flex', gap: '10px' }}>
-                {todayButton}
-                {newButton}
-              </div>
-            )}
-          </TopBar>
-
-          {isMobile && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '16px' }}>
-              {newButton}
-              {todayButton}
-            </div>
-          )}
-
+    <>
+      <Page title="Serviços" actions={actions}>
           <ServiceSummaryCard metrics={summary.data ?? null} />
           {summary.isError && (
             <div role="alert" style={{ color: colors.expense, fontSize: '13px', margin: '-12px 0 20px' }}>
@@ -216,46 +159,10 @@ export function ServicesPage() {
             </div>
           )}
 
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: isMobile ? 'column-reverse' : 'row',
-              justifyContent: 'space-between',
-              alignItems: isMobile ? 'stretch' : 'flex-end',
-              gap: '12px',
-              marginBottom: '14px',
-            }}
-          >
-            <div role="group" aria-label="Filtrar serviços" style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-              {FILTERS.map((f) => {
-                const active = filter === f.value
-                return (
-                  <button
-                    key={f.value}
-                    type="button"
-                    className="svc-btn"
-                    aria-pressed={active}
-                    onClick={() => setFilter(f.value)}
-                    style={{
-                      background: active ? colors.bgActive : colors.bgCard,
-                      border: `1px solid ${active ? colors.accentGreenMuted : colors.border}`,
-                      borderRadius: radius.full,
-                      color: active ? colors.textPrimary : colors.textSecondary,
-                      fontSize: '13px',
-                      fontWeight: active ? 500 : 400,
-                      padding: '0 16px',
-                      cursor: 'pointer',
-                      minHeight: isDesktop ? '36px' : '44px',
-                      transition: 'background 0.15s, color 0.15s',
-                    }}
-                  >
-                    {f.label}
-                  </button>
-                )
-              })}
-            </div>
-            <PeriodFilter value={period} onChange={changePeriod} invalid={periodInvalid} />
-          </div>
+          <FilterBar>
+            <PeriodFilter {...periodProps} />
+            <FilterPills label="Filtrar serviços" options={FILTERS} value={filter} onChange={setFilter} />
+          </FilterBar>
 
           {list.isError && !list.data ? (
             <div role="alert" style={{ color: colors.expense, fontSize: '14px', padding: '24px 0' }}>
@@ -271,8 +178,15 @@ export function ServicesPage() {
               onEdit={(s) => setModal({ service: s })}
               onComplete={(s) => void runAction(s, 'complete', completeService.mutateAsync, 'Serviço concluído!', 'Não foi possível concluir o serviço.')}
               onReopen={(s) => void runAction(s, 'reopen', reopenService.mutateAsync, 'Serviço reaberto.', 'Não foi possível reabrir o serviço.')}
-              onCancel={(s) => {
-                if (!confirm(`Cancelar o serviço "${s.name}"?`)) return
+              onCancel={async (s) => {
+                const yes = await confirm({
+                  title: 'Cancelar serviço?',
+                  text: `"${s.name}" irá para Cancelados. Você pode reabri-lo depois.`,
+                  confirmLabel: 'Cancelar serviço',
+                  cancelLabel: 'Voltar',
+                  danger: true,
+                })
+                if (!yes) return
                 void runAction(s, 'cancel', cancelService.mutateAsync, 'Serviço cancelado.', 'Não foi possível cancelar o serviço.')
               }}
             />
@@ -285,9 +199,9 @@ export function ServicesPage() {
               onLoadMore={loadMore}
             />
           )}
-        </div>
-      </main>
+      </Page>
 
+      {confirmDialog}
       {modal && (
         <ServiceFormModal
           service={modal.service}
@@ -298,14 +212,8 @@ export function ServicesPage() {
       )}
 
       <style>{`
-        .svc-btn { transition: transform 0.1s ease, opacity 0.15s ease; }
-        .svc-btn:hover:not(:disabled) { opacity: 0.88; }
-        .svc-btn:active:not(:disabled) { transform: scale(0.97); }
-        .svc-btn:focus-visible { outline: 2px solid ${colors.accentGreenBright}; outline-offset: 2px; }
-        .svc-btn:disabled { opacity: 0.55; }
         .svc-row:hover td { background: ${colors.bgCardElevated}; }
-        @media (prefers-reduced-motion: reduce) { .svc-btn { transition: none; } }
       `}</style>
-    </div>
+    </>
   )
 }

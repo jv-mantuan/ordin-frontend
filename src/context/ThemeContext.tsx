@@ -26,6 +26,15 @@ export interface ThemeColors {
   primaryButtonBg: string
   primaryButtonText: string
   primaryButtonBorder: string
+  /** Button that confirms a removal or cancellation. White text on it: 4.9:1. */
+  dangerButtonBg: string
+  /** Pale green in bars: the part still pending or left over. */
+  pendingFill: string
+  /** Pair for charts: apart in lightness too, so color-blind readers can tell them. Not for text. */
+  chartIncome: string
+  chartExpense: string
+  /** Solid background for what floats over content: tooltips, toasts. Cards are translucent and would let it show through. */
+  floatBg: string
   /** Page background: the solid color plus soft green glows that show through the glass. */
   appBackground: string
   /** backdrop-filter for overlays (dialogs, tooltips, toasts, bottom bar); 'none' when solid. */
@@ -63,6 +72,11 @@ export const darkColors: ThemeColors = {
   primaryButtonBg: '#2a5438',
   primaryButtonText: '#a8dcb5', // 5.6:1 on the bg
   primaryButtonBorder: 'rgba(90, 171, 114, 0.25)',
+  dangerButtonBg: '#c94444',
+  pendingFill: 'rgba(90, 171, 114, 0.4)',
+  chartIncome: '#52b56e',
+  chartExpense: '#cf4040',
+  floatBg: '#0f1a14',
   appBackground: '#0a1410',
   glassBlur: 'none',
   scrim: 'rgba(10, 20, 16, 0.72)',
@@ -96,6 +110,11 @@ export const lightColors: ThemeColors = {
   primaryButtonBg: '#2e7d48',
   primaryButtonText: '#ffffff', // 5.1:1 on the bg
   primaryButtonBorder: '#2e7d48',
+  dangerButtonBg: '#c94444',
+  pendingFill: 'rgba(46, 125, 72, 0.3)',
+  chartIncome: '#3aa15f',
+  chartExpense: '#b93232',
+  floatBg: '#ffffff',
   appBackground: '#eef4f0',
   glassBlur: 'none',
   scrim: 'rgba(15, 26, 20, 0.35)',
