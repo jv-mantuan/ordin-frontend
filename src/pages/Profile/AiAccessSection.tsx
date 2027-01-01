@@ -44,6 +44,10 @@ export function AiAccessSection() {
   // For when the button just pressed goes away with its row.
   const keepFocus = () => sectionRef.current?.focus({ preventScroll: true })
 
+  const retryKeys = async () => {
+    if ((await keys.refetch()).isSuccess) keepFocus()
+  }
+
   const showToken = (created: string) => {
     // The form closes first, which returns the focus to "Criar token": the next dialog notes it to do the same.
     flushSync(() => setCreating(false))
@@ -76,6 +80,14 @@ export function AiAccessSection() {
       <div style={{ margin: `${spacing.lg} 0` }}>
         {answerLost && (
           <p role="alert" style={{ marginBottom: spacing.md, fontSize: '13px', lineHeight: 1.5, color: colors.expense }}>{LOST_ANSWER}</p>
+        )}
+        {keys.isError && keys.data && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: spacing.md, marginBottom: spacing.md }}>
+            <p role="alert" style={{ flex: 1, minWidth: 0, fontSize: '13px', lineHeight: 1.5, color: colors.expense }}>
+              Não foi possível atualizar a lista de tokens.
+            </p>
+            <Button busy={keys.isFetching} onClick={() => void retryKeys()}>{keys.isFetching ? 'Carregando…' : 'Tentar de novo'}</Button>
+          </div>
         )}
         {keys.data ? (
           keys.data.length > 0 ? (

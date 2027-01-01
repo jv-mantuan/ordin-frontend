@@ -5,11 +5,14 @@ import type { AccessKeyRequest, CreatedAccessKey } from '../types/aiAccess'
 const KEYS = ['access-keys']
 const ACTIONS = ['ai-actions']
 const ACTIONS_PER_PAGE = 10
+/** The assistant works outside the app: coming back from the chat must show what it has just done. */
+const ALWAYS_STALE = 0
 
 export const useAccessKeys = () =>
   useQuery({
     queryKey: KEYS,
     queryFn: () => accessKeysApi.getAll().then((r) => r.data.data),
+    staleTime: ALWAYS_STALE,
   })
 
 /**
@@ -40,8 +43,7 @@ export const useAiActionsInfinite = () =>
     queryFn: ({ pageParam }) => aiActionsApi.getPage({ limit: ACTIONS_PER_PAGE, cursor: pageParam }).then((r) => r.data.data),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
-    // The assistant works outside the app: coming back from the chat must show what it has just done.
-    staleTime: 0,
+    staleTime: ALWAYS_STALE,
   })
 
 /** An action can have changed anything the assistant reaches. */

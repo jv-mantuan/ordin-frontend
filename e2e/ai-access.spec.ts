@@ -96,6 +96,13 @@ async function mockPermissions(page: Page, permissions: string[]) {
   )
 }
 
+const envelope = (data: unknown) => ({ json: { data, metadata: { requestId: 'x', timestamp: '' } } })
+const MOCK_KEY = { id: 'k', name: 'Muse do celular', hint: 'a8F2', canWrite: true, canManageUsers: false, expiresAt: '2100-01-01T00:00:00.000Z', lastUsedAt: null, createdAt: '2026-01-01T00:00:00.000Z' }
+const mockAction = (id: string) => ({ id, kind: 'create_category', summary: `Criou a categoria "${id}"`, keyName: 'Muse', doneAt: '2026-12-01T12:00:00.000Z', undoneAt: null as string | null, canUndo: true })
+
+/** Goes to a screen without reloading the app, which would empty its cache. */
+const openScreen = (page: Page, name: string | RegExp) => page.getByRole('link', { name }).filter({ visible: true }).first().click()
+
 const section = (page: Page) => page.getByRole('region', { name: 'Conectar uma IA' })
 const keyRow = (page: Page, name: string) => page.getByRole('list', { name: 'Tokens' }).getByRole('listitem').filter({ hasText: name })
 const actionRow = (page: Page, text: string) => page.getByRole('list', { name: 'Últimas ações da IA' }).getByRole('listitem').filter({ hasText: text })
@@ -307,6 +314,8 @@ test('user management appears only for a master, off by default', async ({ page 
   const form = await openForm(page)
   const write = form.getByRole('switch', { name: 'Registrar e alterar' })
   const manage = form.getByRole('switch', { name: 'Gerir usuários' })
+  await expect(write).toHaveAccessibleDescription(/Desligado, a IA só consulta/)
+  await expect(manage).toHaveAccessibleDescription(/nomes e e-mails deles serão enviados à empresa da IA/)
   await expect(write).toBeChecked()
   await expect(manage).not.toBeChecked()
   await manage.click()
@@ -330,6 +339,30 @@ test('user management appears only for a master, off by default', async ({ page 
   await expect(limited.getByRole('switch', { name: 'Gerir usuários' })).toHaveCount(0)
 })
 
+test('losing master with the form open no longer asks for user management', async ({ page }) => {
+  let permissions = ['master']
+  await page.route('**/v1/me', (route) => route.fulfill(envelope({ ...E2E_USER, permissions, createdAt: '2026-01-01T00:00:00.000Z' })))
+  const sent: unknown[] = []
+  await page.route('**/v1/access-keys', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    const { canManageUsers } = route.request().postDataJSON() as { canManageUsers: boolean }
+    sent.push(canManageUsers)
+    if (canManageUsers) return route.fulfill({ status: 403, json: { message: 'Você não tem permissão para acessar esta área.' } })
+    return route.fulfill({ status: 201, ...envelope({ ...MOCK_KEY, token: FAKE_TOKEN }) })
+  })
+  const form = await openForm(page)
+  const manage = form.getByRole('switch', { name: 'Gerir usuários' })
+  await manage.click()
+  await form.getByLabel('Nome').fill('Muse')
+  permissions = ['basic']
+  await submit(form)
+  // The refusal makes the app read the permissions again.
+  await expect(manage).toHaveCount(0)
+  await submit(form)
+  await expect(tokenDialog(page)).toBeVisible()
+  expect(sent).toEqual([true, false])
+})
+
 test('the section is hidden without basic', async ({ page }) => {
   const requests: string[] = []
   page.on('request', (r) => /\/v1\/(access-keys|ai-actions)/.test(r.url()) && requests.push(r.url()))
@@ -345,4 +378,98 @@ test('a failure to load is not shown as an empty list', async ({ page }) => {
   await page.goto('/perfil')
   await expect(page.getByText('Não foi possível carregar os tokens.')).toBeVisible()
   await expect(page.getByText('Não foi possível carregar as ações.')).toBeVisible()
+})
+
+test('an outdated token list says so and can be refreshed', async ({ page }) => {
+  let down = false
+  await page.route('**/v1/access-keys', (route) => {
+    if (route.request().method() === 'POST') {
+      down = true
+      return route.abort()
+    }
+    return down ? route.fulfill({ status: 500, json: { message: 'Erro interno' } }) : route.fulfill(envelope([MOCK_KEY]))
+  })
+  const form = await openForm(page)
+  await form.getByLabel('Nome').fill('Perdido')
+  await submit(form)
+  const outdated = section(page).getByText('Não foi possível atualizar a lista de tokens.')
+  await expect(outdated).toBeVisible()
+  await expect(section(page).getByText(/não sabemos se o token foi criado/)).toBeVisible()
+  await expect(keyRow(page, MOCK_KEY.name)).toBeVisible()
+
+  down = false
+  await section(page).getByRole('button', { name: 'Tentar de novo' }).click()
+  await expect(outdated).toHaveCount(0)
+  await expect(keyRow(page, MOCK_KEY.name)).toBeVisible()
+  await expect(section(page)).toBeFocused()
+})
+
+test('coming back to the profile reads the tokens again', async ({ page }) => {
+  let lastUsedAt: string | null = null
+  await page.route('**/v1/access-keys', (route) => route.fulfill(envelope([{ ...MOCK_KEY, lastUsedAt }])))
+  await page.goto('/perfil')
+  await expect(keyRow(page, MOCK_KEY.name)).toContainText('nunca usado')
+  await openScreen(page, 'Categorias')
+  await expect(page.getByRole('heading', { name: 'Categorias', exact: true })).toBeVisible()
+  lastUsedAt = new Date().toISOString()
+  await openScreen(page, /Perfil/)
+  await expect(keyRow(page, MOCK_KEY.name)).toContainText('usado hoje')
+})
+
+test('an undo refreshes transactions, services and users', async ({ page }) => {
+  const action = mockAction('Viagem')
+  await page.route('**/v1/ai-actions?**', (route) => route.fulfill(envelope({ items: [action], nextCursor: null })))
+  await page.route('**/v1/ai-actions/*/undo', (route) => {
+    Object.assign(action, { undoneAt: '2026-12-02T12:00:00.000Z', canUndo: false })
+    return route.fulfill(envelope(action))
+  })
+  const screens = [['Transações', 'transactions'], ['Serviços', 'services'], ['Usuários', 'users']] as const
+  const reads: string[] = []
+  page.on('request', (r) => {
+    const path = /\/v1\/(transactions|services|users)(\?|$)/.exec(r.url())
+    if (path) reads.push(path[1])
+  })
+  const visitAll = async () => {
+    for (const [name] of screens) {
+      await openScreen(page, name)
+      await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+      await page.waitForLoadState('networkidle')
+    }
+  }
+  await page.goto('/categorias')
+  await visitAll()
+  reads.length = 0
+  // Still fresh: nothing is read again until something says it changed.
+  await visitAll()
+  expect(reads).toEqual([])
+
+  await openScreen(page, /Perfil/)
+  await actionRow(page, 'Viagem').getByRole('button', { name: 'Desfazer' }).click()
+  await answerConfirm(page, 'Desfazer')
+  await expect(actionRow(page, 'Viagem')).toContainText('Desfeita em')
+  for (const [name, path] of screens) {
+    await openScreen(page, name)
+    await expect.poll(() => reads, `${path} read again`).toContain(path)
+  }
+})
+
+test('"Carregar mais" shows the next page of actions', async ({ page }) => {
+  // Without it, the next page only comes by pressing the button.
+  await page.addInitScript(() => { Reflect.deleteProperty(window, 'IntersectionObserver') })
+  const cursors: (string | null)[] = []
+  await page.route('**/v1/ai-actions?**', (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor')
+    cursors.push(cursor)
+    return route.fulfill(envelope(cursor
+      ? { items: [mockAction('Antiga')], nextCursor: null }
+      : { items: Array.from({ length: 10 }, (_, i) => mockAction(`Nova ${i}`)), nextCursor: 'next' }))
+  })
+  await page.goto('/perfil')
+  const rows = page.getByRole('list', { name: 'Últimas ações da IA' }).getByRole('listitem')
+  await expect(rows).toHaveCount(10)
+  await section(page).getByRole('button', { name: 'Carregar mais' }).click()
+  await expect(rows).toHaveCount(11)
+  await expect(rows.last()).toContainText('Antiga')
+  await expect(section(page).getByRole('button', { name: 'Carregar mais' })).toHaveCount(0)
+  expect(cursors.at(-1)).toBe('next')
 })
