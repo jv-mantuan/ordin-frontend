@@ -49,8 +49,23 @@ async function mockApi(page: Page) {
   const me = { id: E2E_USER.id, name: E2E_USER.name, email: E2E_USER.email, permissions: ['master'], createdAt: '2026-01-01T00:00:00.000Z' }
   const users = [me, { ...me, id: 'u2', name: 'Maria Aparecida dos Santos Oliveira', email: 'maria.aparecida.santos.oliveira@exemplo.com.br', permissions: ['basic'] }]
 
+  const keys = [
+    { id: 'k1', name: 'Muse do celular', hint: 'a8F2', canWrite: true, canManageUsers: false, expiresAt: '2027-02-12T12:00:00.000Z', lastUsedAt: '2026-11-14T12:00:00.000Z', createdAt: '2026-11-14T10:00:00.000Z' },
+    { id: 'k2', name: 'AssistentePessoalDoEscritorioDaAvenidaPaulista2026', hint: 'W_-W', canWrite: true, canManageUsers: true, expiresAt: '2026-10-01T12:00:00.000Z', lastUsedAt: null, createdAt: '2026-09-01T10:00:00.000Z' },
+  ]
+  const action = { kind: 'edit_transaction', keyName: 'Muse do celular', doneAt: '2026-11-14T02:30:00.000Z', undoneAt: null, canUndo: true }
+  const actions = [
+    { ...action, id: 'a1', summary: 'Criou a despesa "Mercado" de R$ 55,00 em 14/11/2026' },
+    { ...action, id: 'a2', keyName: keys[1].name, summary: `Vai alterar a despesa "${LONG}" de R$ 9.999.999.999.999,00 em 10/11/2026 às 14:30, categoria "${'X'.repeat(80)}": valor: de R$ 9.999.999.999.999,00 para R$ 87,90; nome: de "${LONG}" para "Mercado".` },
+    { ...action, id: 'a3', summary: 'Criou a categoria "Viagem"', undoneAt: '2026-11-14T03:00:00.000Z', canUndo: false },
+  ]
+
   await page.route('**/v1/**', (route) => {
     const path = new URL(route.request().url()).pathname
+    if (path === '/v1/access-keys') {
+      return route.fulfill(envelope(route.request().method() === 'POST' ? { ...keys[0], token: `ordin_${'W'.repeat(43)}` } : keys))
+    }
+    if (path === '/v1/ai-actions') return route.fulfill(envelope({ items: actions, nextCursor: null }))
     if (path === '/v1/me') return route.fulfill(envelope(me))
     if (path === '/v1/users') return route.fulfill(envelope({ items: users, nextCursor: null }))
     if (path === '/v1/categories') return route.fulfill(envelope(categories))
@@ -173,6 +188,27 @@ for (const { name, width, height, touch, menu } of VIEWPORTS) {
           await shot(page, `${name}-confirm`)
           await page.getByRole('button', { name: 'Tornar master' }).click({ trial: true })
           expect(await findProblems(page, touch)).toEqual([])
+        }
+        if (screen.path === '/perfil') {
+          const checkDialog = async (title: string, lastButton: string) => {
+            const dialog = page.getByRole('dialog', { name: title })
+            await expect(dialog).toBeVisible()
+            await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+            await shot(page, `${name}-${title}`)
+            const box = (await dialog.boundingBox())!
+            expect(box.y).toBeGreaterThanOrEqual(0)
+            expect(box.y + box.height).toBeLessThanOrEqual(height + 1)
+            await dialog.getByRole('button', { name: lastButton }).click({ trial: true })
+            expect(await findProblems(page, touch)).toEqual([])
+          }
+          await expect(page.getByRole('list', { name: 'Últimas ações da IA' }).getByRole('listitem')).toHaveCount(3)
+          await page.getByRole('button', { name: 'Desfazer' }).last().scrollIntoViewIfNeeded()
+          await shot(page, `${name}-Perfil-ações`)
+          await page.getByRole('button', { name: 'Criar token' }).click()
+          await checkDialog('Criar token', 'Criar token')
+          await page.getByRole('dialog').getByLabel('Nome').fill('Muse do celular')
+          await page.getByRole('dialog').getByRole('button', { name: 'Criar token' }).click()
+          await checkDialog('Token criado', 'Copiar endereço')
         }
         if (!screen.create) return
         await page.getByRole('button', { name: screen.create }).click()

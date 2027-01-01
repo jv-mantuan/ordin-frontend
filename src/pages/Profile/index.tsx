@@ -7,15 +7,18 @@ import { AuthField } from '../../components/auth/AuthField'
 import { AuthButton } from '../../components/auth/AuthButton'
 import { useAuth } from '../../context/AuthContext'
 import { useTheme } from '../../context/ThemeContext'
+import { useAccess } from '../../hooks/useAccess'
 import { useBreakpoint } from '../../hooks/useBreakpoint'
 import { displayName, initials } from '../../lib/user'
 import { profileSchema, type ProfileFormData } from '../../schemas/auth.schema'
 import { radius, spacing } from '../../theme'
+import { AiAccessSection } from './AiAccessSection'
 
 export function ProfilePage() {
   const { colors } = useTheme()
   const { isMobile } = useBreakpoint()
   const { user, updateName } = useAuth()
+  const { can } = useAccess()
 
   const {
     register,
@@ -124,6 +127,7 @@ export function ProfilePage() {
               </AuthButton>
             </form>
           </section>
+          {can('basic') && <AiAccessSection />}
     </Page>
   )
 }

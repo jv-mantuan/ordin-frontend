@@ -34,3 +34,12 @@ export function formatTransactionDate(instant: string | Date): string {
   const time = timeOf(instant)
   return time ? `${day} ${time}` : day
 }
+
+/** "31/12/2026" in the person's time zone, for a real instant (not a transaction date). */
+export const formatLocalDate = (instant: string): string => formatDateBR(todayISO(new Date(instant)))
+
+/** "31/12/2026 14:30" in the person's time zone, for a real instant (not a transaction date). */
+export function formatLocalDateTime(instant: string): string {
+  const date = new Date(instant)
+  return `${formatLocalDate(instant)} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
