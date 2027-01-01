@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { FilterPills } from '../../components/shared/FilterPills'
 import { FormDialog } from '../../components/shared/FormDialog'
 import { FormField } from '../../components/shared/FormField'
@@ -45,7 +45,8 @@ export function CreateKeyDialog({ onClose, onCreated, onAnswerLost }: CreateKeyD
     setError(null)
     try {
       await createKey.mutateAsync({
-        data: { name: trimmed, canWrite, canManageUsers, expiresInDays },
+        // The permission may have been lost with the form open, and the switch with it.
+        data: { name: trimmed, canWrite, canManageUsers: canManageUsers && can('master'), expiresInDays },
         onCreated: (key) => onCreated(key.token),
       })
     } catch (e) {
@@ -111,13 +112,14 @@ interface SwitchRowProps {
 
 function SwitchRow({ label, description, ...control }: SwitchRowProps) {
   const { colors } = useTheme()
+  const descriptionId = useId()
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '14px' }}>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: '14px', fontWeight: 500, color: colors.textPrimary }}>{label}</div>
-        <div style={{ fontSize: '13px', lineHeight: 1.5, color: colors.textSecondary }}>{description}</div>
+        <div id={descriptionId} style={{ fontSize: '13px', lineHeight: 1.5, color: colors.textSecondary }}>{description}</div>
       </div>
-      <Switch label={label} {...control} />
+      <Switch label={label} aria-describedby={descriptionId} {...control} />
     </div>
   )
 }

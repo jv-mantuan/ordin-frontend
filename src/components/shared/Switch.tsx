@@ -7,10 +7,12 @@ interface SwitchProps {
   label: string
   disabled?: boolean
   title?: string
+  /** Id of a text that explains what it does. */
+  'aria-describedby'?: string
 }
 
 /** On/off control with a 44px touch target around a compact track. */
-export function Switch({ checked, onChange, label, disabled = false, title }: SwitchProps) {
+export function Switch({ checked, onChange, label, disabled = false, title, 'aria-describedby': describedBy }: SwitchProps) {
   const { colors } = useTheme()
   return (
     <button
@@ -18,6 +20,7 @@ export function Switch({ checked, onChange, label, disabled = false, title }: Sw
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      aria-describedby={describedBy}
       title={title}
       disabled={disabled}
       onClick={() => onChange(!checked)}
