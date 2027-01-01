@@ -76,9 +76,10 @@ function ActionRow({ action, keepFocus }: { action: AiActionDto; keepFocus: () =
   const undo = useSingleRun(async () => {
     const yes = await confirm({
       title: 'Desfazer esta ação?',
-      text: `${action.summary.replace(/\.$/, '')}. ${
+      // The consequence first: on a phone, a long summary goes past the end of the dialog.
+      text: `${
         isCreation(action) ? 'O que ela criou será excluído' : 'Os dados voltam a ser como eram antes dela'
-      }, e não dá para refazer.`,
+      }, e não dá para refazer. Ação: ${action.summary}`,
       danger: isCreation(action),
       confirmLabel: 'Desfazer',
     })

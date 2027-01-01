@@ -279,7 +279,7 @@ test('lists an action made through /mcp and undoes it', async ({ page, request }
   await expect(row).toContainText(`Criou a categoria "${category}"`)
   await expect(row).toContainText(key.name)
   await row.getByRole('button', { name: 'Desfazer' }).click()
-  await expect(page.getByRole('alertdialog')).toContainText(`Criou a categoria "${category}". O que ela criou será excluído, e não dá para refazer.`)
+  await expect(page.getByRole('alertdialog')).toContainText(`O que ela criou será excluído, e não dá para refazer. Ação: Criou a categoria "${category}"`)
   await answerConfirm(page, 'Cancelar')
   await row.getByRole('button', { name: 'Desfazer' }).click()
   await answerConfirm(page, 'Desfazer')
@@ -433,7 +433,7 @@ test('undoing a change does not speak of deleting', async ({ page }) => {
   await page.goto('/perfil')
   await actionRow(page, 'Lar').getByRole('button', { name: 'Desfazer' }).click()
   await expect(page.getByRole('alertdialog')).toContainText(
-    'Renomeou a categoria "Casa" para "Lar". Os dados voltam a ser como eram antes dela, e não dá para refazer.')
+    'Os dados voltam a ser como eram antes dela, e não dá para refazer. Ação: Renomeou a categoria "Casa" para "Lar".')
 })
 
 test('coming back to the profile reads the tokens again', async ({ page }) => {
