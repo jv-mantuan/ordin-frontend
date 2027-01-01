@@ -279,7 +279,7 @@ test('lists an action made through /mcp and undoes it', async ({ page, request }
   await expect(row).toContainText(`Criou a categoria "${category}"`)
   await expect(row).toContainText(key.name)
   await row.getByRole('button', { name: 'Desfazer' }).click()
-  await expect(page.getByRole('alertdialog')).toContainText(`Criou a categoria "${category}"`)
+  await expect(page.getByRole('alertdialog')).toContainText(`Criou a categoria "${category}". O que ela criou será excluído, e não dá para refazer.`)
   await answerConfirm(page, 'Cancelar')
   await row.getByRole('button', { name: 'Desfazer' }).click()
   await answerConfirm(page, 'Desfazer')
@@ -402,6 +402,38 @@ test('an outdated token list says so and can be refreshed', async ({ page }) => 
   await expect(outdated).toHaveCount(0)
   await expect(keyRow(page, MOCK_KEY.name)).toBeVisible()
   await expect(section(page)).toBeFocused()
+})
+
+test('an outdated list of actions says so and can be refreshed', async ({ page }) => {
+  let down = false
+  let actions: object[] = []
+  await page.route('**/v1/ai-actions?*', (route) =>
+    down ? route.fulfill({ status: 500, json: { message: 'Erro interno' } }) : route.fulfill(envelope({ items: actions, nextCursor: null })))
+  await page.goto('/perfil')
+  await expect(section(page).getByText('Nenhuma ação ainda.')).toBeVisible()
+  await openScreen(page, 'Categorias')
+  await expect(page.getByRole('heading', { name: 'Categorias', exact: true })).toBeVisible()
+
+  down = true
+  actions = [mockAction('Viagem')]
+  await openScreen(page, /Perfil/)
+  const outdated = section(page).getByText('Não foi possível atualizar as ações da IA.')
+  await expect(outdated).toBeVisible()
+
+  down = false
+  await section(page).getByRole('button', { name: 'Tentar de novo' }).click()
+  await expect(actionRow(page, 'Viagem')).toBeVisible()
+  await expect(outdated).toHaveCount(0)
+  await expect(section(page)).toBeFocused()
+})
+
+test('undoing a change does not speak of deleting', async ({ page }) => {
+  const action = { ...mockAction('a'), kind: 'rename_category', summary: 'Renomeou a categoria "Casa" para "Lar".' }
+  await page.route('**/v1/ai-actions?*', (route) => route.fulfill(envelope({ items: [action], nextCursor: null })))
+  await page.goto('/perfil')
+  await actionRow(page, 'Lar').getByRole('button', { name: 'Desfazer' }).click()
+  await expect(page.getByRole('alertdialog')).toContainText(
+    'Renomeou a categoria "Casa" para "Lar". Os dados voltam a ser como eram antes dela, e não dá para refazer.')
 })
 
 test('coming back to the profile reads the tokens again', async ({ page }) => {

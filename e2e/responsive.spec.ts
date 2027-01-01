@@ -56,7 +56,7 @@ async function mockApi(page: Page) {
   const action = { kind: 'edit_transaction', keyName: 'Muse do celular', doneAt: '2026-11-14T02:30:00.000Z', undoneAt: null, canUndo: true }
   const actions = [
     { ...action, id: 'a1', summary: 'Criou a despesa "Mercado" de R$ 55,00 em 14/11/2026' },
-    { ...action, id: 'a2', keyName: keys[1].name, summary: `Vai alterar a despesa "${LONG}" de R$ 9.999.999.999.999,00 em 10/11/2026 às 14:30, categoria "${'X'.repeat(80)}": valor: de R$ 9.999.999.999.999,00 para R$ 87,90; nome: de "${LONG}" para "Mercado".` },
+    { ...action, id: 'a2', keyName: keys[1].name, summary: `Alterou a despesa "${LONG}" de R$ 9.999.999.999.999,00 em 10/11/2026 às 14:30, categoria "${'X'.repeat(80)}": valor de R$ 9.999.999.999.999,00 para R$ 87,90; nome de "${LONG}" para "Mercado".` },
     { ...action, id: 'a3', summary: 'Criou a categoria "Viagem"', undoneAt: '2026-11-14T03:00:00.000Z', canUndo: false },
   ]
 

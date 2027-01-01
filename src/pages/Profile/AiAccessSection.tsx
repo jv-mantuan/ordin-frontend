@@ -15,6 +15,7 @@ import { radius, spacing } from '../../theme'
 import type { AccessKeyDto } from '../../types/aiAccess'
 import { AiActionsList } from './AiActionsList'
 import { CreateKeyDialog } from './CreateKeyDialog'
+import { OutdatedNotice } from './OutdatedNotice'
 import { TokenDialog } from './TokenDialog'
 
 const LOST_ANSWER =
@@ -82,12 +83,11 @@ export function AiAccessSection() {
           <p role="alert" style={{ marginBottom: spacing.md, fontSize: '13px', lineHeight: 1.5, color: colors.expense }}>{LOST_ANSWER}</p>
         )}
         {keys.isError && keys.data && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: spacing.md, marginBottom: spacing.md }}>
-            <p role="alert" style={{ flex: 1, minWidth: 0, fontSize: '13px', lineHeight: 1.5, color: colors.expense }}>
-              Não foi possível atualizar a lista de tokens.
-            </p>
-            <Button busy={keys.isFetching} onClick={() => void retryKeys()}>{keys.isFetching ? 'Carregando…' : 'Tentar de novo'}</Button>
-          </div>
+          <OutdatedNotice
+            text="Não foi possível atualizar a lista de tokens."
+            isFetching={keys.isFetching}
+            onRetry={() => void retryKeys()}
+          />
         )}
         {keys.data ? (
           keys.data.length > 0 ? (
@@ -114,7 +114,7 @@ export function AiAccessSection() {
         Criar token
       </Button>
 
-      <AiActionsList onUndone={keepFocus} />
+      <AiActionsList keepFocus={keepFocus} />
 
       {creating && (
         <CreateKeyDialog
