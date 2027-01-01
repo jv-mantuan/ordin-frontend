@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- The address carries a one-time code: it must not reach other sites. Nothing here is loaded from outside. -->
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex" />
+    <title>Voltar ao Ordin</title>
+    <style>
+      body { margin: 0; min-height: 100dvh; display: grid; place-content: center; gap: 16px; padding: 24px; box-sizing: border-box; background: #0a1410; color: #eaf3ed; font: 17px/1.5 'IBM Plex Sans', system-ui, sans-serif; }
+      h1 { margin: 0; font-size: 24px; }
+      p { margin: 0; max-width: 36ch; }
+      a { display: block; padding: 14px 20px; border-radius: 14px; background: #74c98c; color: #08140d; font-weight: 600; text-align: center; text-decoration: none; }
+      a:hover { background: #86d49c; }
+      a:active { background: #62b67a; }
+      a:focus-visible { outline: 2px solid #eaf3ed; outline-offset: 3px; }
+      a[hidden] { display: none; }
+    </style>
+  </head>
+  <body>
+    <h1>Voltar ao Ordin</h1>
+    <p id="text">Para entrar com o Google, volte ao app e entre de novo. Esta página só funciona no celular com o Ordin instalado.</p>
+    <a id="open" hidden>Abrir o Ordin</a>
+    <script>
+      // The end of a Google sign-in started in the Android app. Neon Auth only returns to a page of a trusted
+      // site, so this one hands the code to the app. The destination is fixed, and `package` makes Android
+      // deliver it to the Ordin app alone: nothing in the address can send the person, or the code, elsewhere.
+      const received = new URLSearchParams(location.search)
+      const query = ['neon_auth_session_verifier', 'error']
+        .filter((name) => received.has(name))
+        .map((name) => `${name}=${encodeURIComponent(received.get(name))}`)
+        .join('&')
+      // Not left in the history of the browser.
+      history.replaceState(null, '', location.pathname)
+      if (query) {
+        const app = `intent://auth?${query}#Intent;scheme=ordin;package=app.ordin.mobile;end`
+        const open = document.getElementById('open')
+        open.href = app
+        open.hidden = false
+        document.getElementById('text').textContent = 'Se o app não abrir sozinho, toque no botão. Ele só funciona no celular com o Ordin instalado.'
+        // A browser showing the computer version of sites does not say that it is Android: there, the button remains.
+        // After the page is complete: the button must be there if the browser asks for a touch.
+        if (/Android/i.test(navigator.userAgent)) addEventListener('load', () => location.replace(app))
+      }
+    </script>
+  </body>
+</html>
