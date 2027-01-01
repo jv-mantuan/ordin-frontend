@@ -11,14 +11,20 @@ import { errorMessage } from '../../lib/apiError'
 import { formatLocalDateTime } from '../../lib/date'
 import { spacing } from '../../theme'
 import type { AiActionDto } from '../../types/aiAccess'
+import { OutdatedNotice } from './OutdatedNotice'
 
-/** What the assistants did, latest first, each with a way back. */
-export function AiActionsList({ onUndone }: { onUndone: () => void }) {
+const isCreation = ({ kind }: AiActionDto) => kind.startsWith('create_') || kind === 'import_transactions'
+
+/** What the assistants did, latest first, each with a way back. `keepFocus` is for when the pressed button goes away. */
+export function AiActionsList({ keepFocus }: { keepFocus: () => void }) {
   const { colors } = useTheme()
   const list = useAiActionsInfinite()
   const actions = list.data?.pages.flatMap((p) => p.items) ?? []
   const { fetchNextPage } = list
   const loadMore = useCallback(() => void fetchNextPage(), [fetchNextPage])
+  const retry = async () => {
+    if ((await list.refetch()).isSuccess) keepFocus()
+  }
 
   const message = { fontSize: '14px', lineHeight: 1.6, color: colors.textSecondary }
   return (
@@ -26,6 +32,13 @@ export function AiActionsList({ onUndone }: { onUndone: () => void }) {
       <div style={{ marginBottom: spacing.sm }}><CardTitle title="Últimas ações da IA" /></div>
       {list.data ? (
         <>
+          {list.isRefetchError && (
+            <OutdatedNotice
+              text="Não foi possível atualizar as ações da IA."
+              isFetching={list.isFetching}
+              onRetry={() => void retry()}
+            />
+          )}
           <p style={message}>
             {actions.length > 0
               ? 'Você pode desfazer cada uma por 30 dias.'
@@ -33,7 +46,7 @@ export function AiActionsList({ onUndone }: { onUndone: () => void }) {
           </p>
           {actions.length > 0 && (
             <ul aria-label="Últimas ações da IA" style={{ listStyle: 'none', marginTop: spacing.md }}>
-              {actions.map((action) => <ActionRow key={action.id} action={action} onUndone={onUndone} />)}
+              {actions.map((action) => <ActionRow key={action.id} action={action} keepFocus={keepFocus} />)}
             </ul>
           )}
           <LoadMore
@@ -54,7 +67,7 @@ export function AiActionsList({ onUndone }: { onUndone: () => void }) {
   )
 }
 
-function ActionRow({ action, onUndone }: { action: AiActionDto; onUndone: () => void }) {
+function ActionRow({ action, keepFocus }: { action: AiActionDto; keepFocus: () => void }) {
   const { colors } = useTheme()
   const summaryId = useId()
   const undoAction = useUndoAiAction()
@@ -63,14 +76,17 @@ function ActionRow({ action, onUndone }: { action: AiActionDto; onUndone: () => 
   const undo = useSingleRun(async () => {
     const yes = await confirm({
       title: 'Desfazer esta ação?',
-      text: `${action.summary.replace(/\.$/, '')}. Os dados voltam a ser como eram antes dela.`,
+      text: `${action.summary.replace(/\.$/, '')}. ${
+        isCreation(action) ? 'O que ela criou será excluído' : 'Os dados voltam a ser como eram antes dela'
+      }, e não dá para refazer.`,
+      danger: isCreation(action),
       confirmLabel: 'Desfazer',
     })
     if (!yes) return
     try {
       await undoAction.mutateAsync(action.id)
       toast.success('Ação desfeita.')
-      onUndone()
+      keepFocus()
     } catch (error) {
       toast.error(errorMessage(error, 'Não foi possível desfazer a ação.'))
     }
